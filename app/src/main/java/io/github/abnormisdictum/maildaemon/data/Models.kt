@@ -103,6 +103,9 @@ data class MessageSummary(
     val starred: Boolean = false,
     val importance: Int = 0,
     val tags: List<String>? = null,
+    @SerialName("message_id") val messageId: String = "",
+    @SerialName("in_reply_to") val inReplyTo: String = "",
+    val references: String = "",
 ) {
     val sender: String get() = fromName.ifBlank { fromAddress.ifBlank { "(no sender)" } }
     val subjectText: String get() = subject.ifBlank { "(no subject)" }

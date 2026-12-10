@@ -84,7 +84,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.abnormisdictum.maildaemon.data.MailAction
+import io.github.abnormisdictum.maildaemon.data.MailThread
 import io.github.abnormisdictum.maildaemon.data.MessageSummary
+import io.github.abnormisdictum.maildaemon.data.buildThreads
 import io.github.abnormisdictum.maildaemon.data.Target
 import io.github.abnormisdictum.maildaemon.util.Format
 import kotlinx.coroutines.launch
@@ -271,6 +273,11 @@ private fun FilterMenu(mail: MailModel, open: Boolean, onClose: () -> Unit) {
             leadingIcon = { if (mail.grouped) Icon(Icons.Filled.Check, contentDescription = null) else Spacer(Modifier.size(24.dp)) },
             onClick = { mail.toggleGrouped() },
         )
+        DropdownMenuItem(
+            text = { Text("Group conversations") },
+            leadingIcon = { if (mail.threaded) Icon(Icons.Filled.Check, contentDescription = null) else Spacer(Modifier.size(24.dp)) },
+            onClick = { mail.toggleThreaded() },
+        )
         if (f.active) {
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Clear filters") }, onClick = {
@@ -421,14 +428,30 @@ private fun MessageList(m: AppModel, mail: MailModel) {
                 stickyHeader(key = "g-" + g.name) { GroupHeader(g, gl.total, open) { mail.toggleGroup(g) } }
             }
             if (!open) continue
-            items(gl.messages, key = { "${g.name}-${it.id}" }) { msg ->
-                SwipeRow(msg, m.swipe, enabled = !mail.selecting, onAction = { swiped(it, msg) }) {
+            val threads = if (mail.threaded) buildThreads(gl.messages) else gl.messages.map { MailThread(listOf(it)) }
+            val rows = threads.flatMap { t ->
+                if (t.count > 1 && t.head.id in mail.openThreads) t.messages.mapIndexed { i, x -> ThreadRow(x, t, i > 0) } else listOf(ThreadRow(t.head, t, false))
+            }
+            items(rows, key = { "${g.name}-${it.msg.id}" }) { r ->
+                val msg = r.msg
+                val many = r.thread.count > 1
+                // The first row of a conversation stands for all of it.
+                val lead = many && !r.child
+                SwipeRow(msg, m.swipe, enabled = !mail.selecting && !many, onAction = { swiped(it, msg) }) {
                     MessageRow(
                         msg,
-                        selected = mail.allMatching || msg.id in mail.selected,
-                        onClick = { if (mail.selecting) mail.toggle(msg.id) else m.navigate(Screen.Message(msg.id)) },
-                        onLongClick = { mail.toggle(msg.id) },
+                        selected = mail.allMatching || (if (lead) r.thread.ids.all { it in mail.selected } else msg.id in mail.selected),
+                        onClick = {
+                            if (mail.selecting) { if (lead) mail.toggleMany(r.thread.ids) else mail.toggle(msg.id) }
+                            else m.navigate(Screen.Message(msg.id))
+                        },
+                        onLongClick = { if (lead) mail.toggleMany(r.thread.ids) else mail.toggle(msg.id) },
                         onStar = { mail.apply(Target.Ids(listOf(msg.id)), MailAction(if (msg.starred) "unstar" else "star")) },
+                        count = if (lead) r.thread.count else 0,
+                        expanded = msg.id in mail.openThreads,
+                        onToggleThread = { mail.toggleThread(msg.id) },
+                        unread = if (lead) r.thread.unread else !msg.seen,
+                        child = r.child,
                     )
                 }
                 HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -455,6 +478,9 @@ private fun MessageList(m: AppModel, mail: MailModel) {
     }
 }
 
+/** A row of the list: a message, the conversation it leads or belongs to, and whether it is an expanded follower. */
+private class ThreadRow(val msg: MessageSummary, val thread: MailThread, val child: Boolean)
+
 @Composable
 private fun GroupHeader(g: Group, count: Int, open: Boolean, onToggle: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, onClick = onToggle, modifier = Modifier.fillMaxWidth().testTag("group-${g.name}")) {
@@ -469,17 +495,42 @@ private fun GroupHeader(g: Group, count: Int, open: Boolean, onToggle: () -> Uni
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MessageRow(msg: MessageSummary, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, onStar: () -> Unit) {
-    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+fun MessageRow(
+    msg: MessageSummary,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onStar: () -> Unit,
+    count: Int = 0,
+    expanded: Boolean = false,
+    onToggleThread: () -> Unit = {},
+    unread: Boolean = !msg.seen,
+    child: Boolean = false,
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else if (child) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent
     Row(
-        Modifier.fillMaxWidth().background(bg).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        Modifier.fillMaxWidth().background(bg).combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = if (child) 32.dp else 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Avatar(msg.sender, selected)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            val weight = if (msg.seen) FontWeight.Normal else FontWeight.Bold
+            val weight = if (!unread) FontWeight.Normal else FontWeight.Bold
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (count > 1) {
+                    Surface(
+                        onClick = onToggleThread,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.padding(end = 6.dp).testTag("thread-${msg.id}"),
+                    ) {
+                        Row(Modifier.padding(start = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("$count", style = MaterialTheme.typography.labelMedium)
+                            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (expanded) "Hide the conversation" else "Show the conversation", Modifier.size(16.dp))
+                        }
+                    }
+                }
                 if (msg.importance > 0) Icon(Icons.Outlined.PriorityHigh, "Important", Modifier.size(16.dp), tint = MailColors.important)
                 if (msg.importance < 0) Icon(Icons.Outlined.LowPriority, "Low importance", Modifier.size(16.dp), tint = MailColors.low)
                 Text(msg.sender, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -488,7 +539,7 @@ fun MessageRow(msg: MessageSummary, selected: Boolean, onClick: () -> Unit, onLo
                     Format.shortDate(msg.date),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = weight,
-                    color = if (msg.seen) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    color = if (!unread) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }

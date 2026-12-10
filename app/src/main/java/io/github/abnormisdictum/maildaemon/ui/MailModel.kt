@@ -107,6 +107,11 @@ class MailModel(
     /** Group by starred and importance (remembered), as in the web app. */
     var grouped by mutableStateOf(store.listGrouped)
         private set
+    /** Group messages of the same conversation (remembered). */
+    var threaded by mutableStateOf(store.listThreaded)
+        private set
+    /** Conversations shown expanded, by their first message. */
+    val openThreads = mutableStateListOf<String>()
     var loading by mutableStateOf(false)
         private set
     var loadingMore by mutableStateOf<Group?>(null)
@@ -280,7 +285,22 @@ class MailModel(
         reload()
     }
 
+    fun toggleThreaded() {
+        threaded = !threaded
+        store.listThreaded = threaded
+    }
+
+    fun toggleThread(headId: String) {
+        if (!openThreads.remove(headId)) openThreads.add(headId)
+    }
+
     // ---- selection ----
+
+    /** Selects the messages of a conversation, or unselects them when all are selected. */
+    fun toggleMany(ids: List<String>) {
+        allMatching = false
+        if (ids.all { it in selected }) selected.removeAll(ids.toSet()) else ids.filter { it !in selected }.forEach { selected.add(it) }
+    }
 
     fun toggle(id: String) {
         allMatching = false

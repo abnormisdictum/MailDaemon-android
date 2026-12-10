@@ -103,6 +103,10 @@ class AppStore(context: Context) {
         set(v) = prefs.edit().putStringSet("collapsed_accounts", v).apply()
 
     /** The message list is grouped by starred and importance; groups folded. */
+    var listThreaded: Boolean
+        get() = prefs.getBoolean("list_threaded", false)
+        set(v) = prefs.edit().putBoolean("list_threaded", v).apply()
+
     var listGrouped: Boolean
         get() = prefs.getBoolean("list_grouped", true)
         set(v) = prefs.edit().putBoolean("list_grouped", v).apply()
