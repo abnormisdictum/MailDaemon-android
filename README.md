@@ -122,3 +122,7 @@ MailDaemon server on an emulator (CI does this on every change).
 
 The server side of the notifications (UnifiedPush topics, the gateway, what
 is sent) is in the MailDaemon repository, under *Phone notifications*.
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE). Third-party components and their licenses are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
