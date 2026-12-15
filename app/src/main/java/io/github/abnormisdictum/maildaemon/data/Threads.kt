@@ -86,3 +86,18 @@ fun buildThreads(list: List<MessageSummary>): List<MailThread> {
     }
     return order.map { MailThread(groups.getValue(it)) }
 }
+
+/** One row of a conversation list: a message, the conversation it belongs to, and whether it is an expanded follower. */
+class ThreadRow(val msg: MessageSummary, val thread: MailThread, val child: Boolean) {
+    /** The first row of a conversation of several messages stands for all of them. */
+    val lead: Boolean get() = thread.count > 1 && !child
+
+    /** The messages that selecting this row selects. */
+    val selectIds: List<String> get() = if (lead) thread.ids else listOf(msg.id)
+}
+
+/** The rows to show: each conversation's first message, and the others when it is open. */
+fun threadRows(threads: List<MailThread>, open: Collection<String>): List<ThreadRow> =
+    threads.flatMap { t ->
+        if (t.count > 1 && t.head.id in open) t.messages.mapIndexed { i, m -> ThreadRow(m, t, i > 0) } else listOf(ThreadRow(t.head, t, false))
+    }

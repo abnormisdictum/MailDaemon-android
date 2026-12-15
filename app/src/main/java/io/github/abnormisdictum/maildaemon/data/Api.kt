@@ -91,6 +91,7 @@ class Api(private val store: AppStore) {
             if (base == null || url.scheme != base.scheme || url.host != base.host || url.port != base.port) {
                 throw IOException("Blocked: the app only connects to your MailDaemon server.")
             }
+            if (url.scheme != "https" && !store.allowHttp) throw IOException("Blocked: this server does not use HTTPS.")
             chain.proceed(chain.request())
         }
         .addInterceptor { chain ->

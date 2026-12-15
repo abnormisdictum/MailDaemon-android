@@ -41,6 +41,11 @@ import androidx.compose.material.icons.outlined.Attachment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.PriorityHigh
+import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.StarBorder
@@ -178,10 +183,10 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                             DropdownMenuItem(text = { Text("Forward") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, null) },
                                 onClick = pick { m.navigate(Screen.Compose(ComposeMode.Forward, d.id)) })
                             HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Mark as unread") }, onClick = pick { act(MailAction("unseen"), leave = true) })
-                            DropdownMenuItem(text = { Text("Move…") }, onClick = pick { ask = MsgAsk.Move })
-                            DropdownMenuItem(text = { Text("Importance…") }, onClick = pick { ask = MsgAsk.Importance })
-                            DropdownMenuItem(text = { Text("Add tags…") }, onClick = pick { ask = MsgAsk.Tag })
+                            DropdownMenuItem(text = { Text("Mark as unread") }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) }, onClick = pick { act(MailAction("unseen"), leave = true) })
+                            DropdownMenuItem(text = { Text("Move…") }, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) }, onClick = pick { ask = MsgAsk.Move })
+                            DropdownMenuItem(text = { Text("Importance…") }, leadingIcon = { Icon(Icons.Outlined.PriorityHigh, null) }, onClick = pick { ask = MsgAsk.Importance })
+                            DropdownMenuItem(text = { Text("Add tags…") }, leadingIcon = { Icon(Icons.Outlined.Label, null) }, onClick = pick { ask = MsgAsk.Tag })
                             if (m.ai.available) {
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Summarize") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) }, onClick = pick {
@@ -199,7 +204,7 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                                         }
                                     }
                                 })
-                                DropdownMenuItem(text = { Text("Ask AI about this") }, onClick = pick { m.navigate(Screen.Ask(d.accountId, "", d.id)) })
+                                DropdownMenuItem(text = { Text("Ask AI about this") }, leadingIcon = { Icon(Icons.Outlined.QuestionAnswer, null) }, onClick = pick { m.navigate(Screen.Ask(d.accountId, "", d.id)) })
                             }
                         }
                     }
@@ -415,11 +420,14 @@ private fun webViewAvailable(context: Context): Boolean = try {
  * through the server's proxy, and links open in the browser.
  */
 @SuppressLint("SetJavaScriptEnabled")
+/** Whether a URL is on the server itself: same scheme, host and port. */
+private fun sameServer(u: Uri, server: Uri): Boolean = u.scheme == server.scheme && u.host == server.host && u.port == server.port
+
 @Composable
 private fun MailWebView(api: Api, server: String, path: String, modifier: Modifier) {
     val context = LocalContext.current
     val url = api.url(path)
-    val host = remember(server) { Uri.parse(server).host }
+    val serverUri = remember(server) { Uri.parse(server) }
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -459,7 +467,7 @@ private fun MailWebView(api: Api, server: String, path: String, modifier: Modifi
 
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         // Everything comes from the server; anything else is refused.
-                        if (request.url.host != host) return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
+                        if (!sameServer(request.url, serverUri)) return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
                         return null
                     }
                 }

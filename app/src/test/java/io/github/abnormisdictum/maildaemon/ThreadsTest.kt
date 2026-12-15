@@ -3,6 +3,7 @@ package io.github.abnormisdictum.maildaemon
 import io.github.abnormisdictum.maildaemon.data.MessageSummary
 import io.github.abnormisdictum.maildaemon.data.baseSubject
 import io.github.abnormisdictum.maildaemon.data.buildThreads
+import io.github.abnormisdictum.maildaemon.data.threadRows
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -42,5 +43,21 @@ class ThreadsTest {
     @Test
     fun baseSubjectStripsPrefixes() {
         assertEquals("hello there", baseSubject("RE: Fwd:  Hello   there"))
+    }
+
+    @Test
+    fun openConversationsShowAllTheirMessages() {
+        val threads = buildThreads(listOf(
+            m("1", "Re: Plans", mid = "<b@x>", irt = "<a@x>"),
+            m("2", "Plans", mid = "<a@x>"),
+            m("3", "Lunch"),
+        ))
+        val closed = threadRows(threads, emptyList())
+        assertEquals(listOf("1", "3"), closed.map { it.msg.id })
+        assertEquals(listOf("1,2", "3"), closed.map { it.selectIds.joinToString(",") })
+        val open = threadRows(threads, listOf("1"))
+        assertEquals(listOf("1", "2", "3"), open.map { it.msg.id })
+        assertEquals(listOf(false, true, false), open.map { it.child })
+        assertEquals(listOf("2"), open[1].selectIds)
     }
 }
