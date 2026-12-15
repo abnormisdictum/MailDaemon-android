@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.abnormisdictum.maildaemon.data.DeleteChoice
 import io.github.abnormisdictum.maildaemon.BuildConfig
 import io.github.abnormisdictum.maildaemon.data.ApiException
 import io.github.abnormisdictum.maildaemon.data.Prefs
@@ -57,6 +62,27 @@ private fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Bo
             if (help.isNotBlank()) Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked, onChange, enabled = enabled)
+    }
+}
+
+/** Where the Delete button of a notification deletes: asks, or goes straight there. */
+@Composable
+private fun DeleteChoiceRow(saved: String, onPick: (DeleteChoice) -> Unit) {
+    var choice by remember { mutableStateOf(DeleteChoice.fromKey(saved)) }
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Delete button")
+            Text("What Delete in a notification does without opening the app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box {
+            TextButton(onClick = { open = true }, modifier = Modifier.testTag("delete-choice-setting")) { Text(choice.title) }
+            DropdownMenu(open, { open = false }) {
+                DeleteChoice.entries.forEach { c ->
+                    DropdownMenuItem(text = { Text(c.title) }, onClick = { open = false; choice = c; onPick(c) })
+                }
+            }
+        }
     }
 }
 
@@ -145,6 +171,7 @@ fun SettingsScreen(m: AppModel) {
                         SwitchRow("Only important mail", "Only starred messages and those marked important.", push.onlyImportant) {
                             scope.launch { m.push.setOnlyImportant(it) }
                         }
+                        DeleteChoiceRow(m.store.notificationDelete) { m.store.notificationDelete = it.key }
                         if (push.distributor.isNotEmpty()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Distributor: ${push.distributor}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)

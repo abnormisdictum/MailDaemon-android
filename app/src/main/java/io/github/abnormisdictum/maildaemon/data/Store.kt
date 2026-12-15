@@ -44,6 +44,11 @@ class AppStore(context: Context) {
         get() = prefs.getBoolean("push_wanted", false)
         set(v) = prefs.edit().putBoolean("push_wanted", v).apply()
 
+    /** What the Delete button of a mail notification does (a [DeleteChoice] key). */
+    var notificationDelete: String
+        get() = prefs.getString("notification_delete", DeleteChoice.Ask.key) ?: DeleteChoice.Ask.key
+        set(v) = prefs.edit().putString("notification_delete", v).apply()
+
     var pushOnlyImportant: Boolean
         get() = prefs.getBoolean("push_only_important", false)
         set(v) = prefs.edit().putBoolean("push_only_important", v).apply()

@@ -1,5 +1,6 @@
 package io.github.abnormisdictum.maildaemon.push
 
+import io.github.abnormisdictum.maildaemon.data.DeleteChoice
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -115,6 +116,13 @@ object Notifications {
     const val VERB_KEEP = "keep"
     const val VERB_DELETE_HERE = "delete_here"
     const val VERB_DELETE_EVERYWHERE = "delete_everywhere"
+
+    /** What pressing Delete leads to: the question, or straight to deleting. */
+    fun deleteVerb(choice: DeleteChoice): String = when (choice) {
+        DeleteChoice.Ask -> VERB_ASK
+        DeleteChoice.Here -> VERB_DELETE_HERE
+        DeleteChoice.Everywhere -> VERB_DELETE_EVERYWHERE
+    }
 
     /**
      * Shows a message's notification with its buttons. Android shows at most
