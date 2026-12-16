@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -83,6 +82,7 @@ import io.github.abnormisdictum.maildaemon.MailDaemonApp
 import io.github.abnormisdictum.maildaemon.data.Api
 import io.github.abnormisdictum.maildaemon.data.ApiException
 import io.github.abnormisdictum.maildaemon.data.MailAction
+import io.github.abnormisdictum.maildaemon.data.sameServer
 import io.github.abnormisdictum.maildaemon.data.MessageDetail
 import io.github.abnormisdictum.maildaemon.data.Part
 import io.github.abnormisdictum.maildaemon.data.Target
@@ -92,6 +92,7 @@ import io.github.abnormisdictum.maildaemon.data.summarize
 import io.github.abnormisdictum.maildaemon.push.Notifications
 import io.github.abnormisdictum.maildaemon.util.Format
 import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
 import java.io.File
 
 private enum class MsgAsk { Delete, Move, Tag, Importance }
@@ -420,14 +421,13 @@ private fun webViewAvailable(context: Context): Boolean = try {
  * through the server's proxy, and links open in the browser.
  */
 @SuppressLint("SetJavaScriptEnabled")
-/** Whether a URL is on the server itself: same scheme, host and port. */
-private fun sameServer(u: Uri, server: Uri): Boolean = u.scheme == server.scheme && u.host == server.host && u.port == server.port
+/** The answer to a request for anything but the server: a plain refusal, with a body so the view can read it. */
+private fun blocked() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream("Blocked: not the MailDaemon server.".toByteArray()))
 
 @Composable
 private fun MailWebView(api: Api, server: String, path: String, modifier: Modifier) {
     val context = LocalContext.current
     val url = api.url(path)
-    val serverUri = remember(server) { Uri.parse(server) }
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -467,7 +467,7 @@ private fun MailWebView(api: Api, server: String, path: String, modifier: Modifi
 
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         // Everything comes from the server; anything else is refused.
-                        if (!sameServer(request.url, serverUri)) return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
+                        if (!sameServer(request.url.toString(), server)) return blocked()
                         return null
                     }
                 }
