@@ -264,26 +264,27 @@ class AppTest {
         until("PATCH sent") { requests.any { it.startsWith("PATCH /mail/messages/m-note") } }
         until("notification removed after read") { noteActions().isEmpty() }
 
-        // Delete asks where first; keeping changes nothing.
+        // Delete asks in a dialog, not in a second notification; cancelling changes nothing.
         Notifications.post(context, note)
         until("buttons again") { noteActions().size == 3 }
         press("Delete")
-        until("question") { noteActions().map { it.title.toString() } == listOf("Only in MailDaemon", "Everywhere", "Keep") }
-        press("Keep")
+        waitFor("Delete this message?")
+        compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
         until("back to the usual buttons") { noteActions().map { it.title.toString() } == listOf("Reply", "Mark as read", "Delete") }
-        assertTrue("keeping must not delete", requests.none { it.startsWith("DELETE") })
+        assertTrue("cancelling must not delete", requests.none { it.startsWith("DELETE") })
 
         press("Delete")
-        until("question 2") { noteActions().size == 3 && noteActions()[1].title.toString() == "Everywhere" }
-        press("Only in MailDaemon")
+        waitFor("Delete this message?")
+        compose.onNode(hasText("Delete here") and hasClickAction()).performClick()
         until("DELETE here") { requests.any { it == "DELETE /mail/messages/m-note?from=maildaemon" } }
         until("removed after delete") { noteActions().isEmpty() }
 
         Notifications.post(context, note)
         until("buttons 3") { noteActions().size == 3 }
         press("Delete")
-        until("question 3") { noteActions().size == 3 && noteActions()[1].title.toString() == "Everywhere" }
-        press("Everywhere")
+        waitFor("Delete this message?")
+        compose.onNodeWithText("In MailDaemon and on the server").performClick()
+        compose.onNode(hasText("Delete everywhere") and hasClickAction()).performClick()
         until("DELETE everywhere") { requests.any { it == "DELETE /mail/messages/m-note?from=server" } }
 
         // Reply opens the app on a reply with the text field ready.
