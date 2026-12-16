@@ -56,6 +56,14 @@
             android:name=".push.NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- The question behind a notification's Delete button, shown as a small dialog. -->
+        <activity
+            android:name=".push.DeleteDialogActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MailDaemon.Dialog" />
+
         <!-- Opens downloaded attachments in other apps, read-only. -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.content.ContextCompat
+import io.github.abnormisdictum.maildaemon.MailDaemonApp
 import io.github.abnormisdictum.maildaemon.MainActivity
 import io.github.abnormisdictum.maildaemon.R
 
@@ -103,8 +104,8 @@ object Notifications {
         }
     }
 
-    /** The notification's buttons: the usual ones, the question about where to delete, or none while it is done. */
-    enum class State { Normal, Confirm, Working }
+    /** The notification's buttons: the usual ones, or none while a delete is under way. */
+    enum class State { Normal, Working }
 
     const val EXTRA_VERB = "verb"
     private const val EXTRA_FROM = "from"
@@ -112,23 +113,21 @@ object Notifications {
     private const val EXTRA_ACCOUNT = "account"
     private const val EXTRA_IMPORTANT = "important"
     const val VERB_READ = "read"
-    const val VERB_ASK = "ask"
-    const val VERB_KEEP = "keep"
     const val VERB_DELETE_HERE = "delete_here"
     const val VERB_DELETE_EVERYWHERE = "delete_everywhere"
 
-    /** What pressing Delete leads to: the question, or straight to deleting. */
-    fun deleteVerb(choice: DeleteChoice): String = when (choice) {
-        DeleteChoice.Ask -> VERB_ASK
+    /** What pressing Delete does when it needs no question; null means the question is shown. */
+    fun deleteVerb(choice: DeleteChoice): String? = when (choice) {
+        DeleteChoice.Ask -> null
         DeleteChoice.Here -> VERB_DELETE_HERE
         DeleteChoice.Everywhere -> VERB_DELETE_EVERYWHERE
     }
 
     /**
      * Shows a message's notification with its buttons. Android shows at most
-     * three, as text (icons are not drawn in notifications since Android 7),
-     * so Delete first turns into the question of where to delete: only in
-     * MailDaemon, or on the mail server too, as in the web app.
+     * three. Delete opens a small dialog over whatever is on screen, without
+     * opening the app, asking where to delete: only in MailDaemon, or on the
+     * mail server too, as in the web app. The notification stays as it is.
      */
     fun post(context: Context, n: MailNote, state: State = State.Normal, quiet: Boolean = false) {
         val subject = n.subject.ifBlank { "(no subject)" }
@@ -146,12 +145,7 @@ object Notifications {
             State.Normal -> b.setContentText(subject)
                 .addAction(openAction(context, n, R.drawable.ic_action_reply, R.string.action_reply, reply = true))
                 .addAction(broadcastAction(context, n, VERB_READ, R.drawable.ic_action_read, R.string.action_mark_read, NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ))
-                .addAction(broadcastAction(context, n, VERB_ASK, R.drawable.ic_action_delete, R.string.action_delete, NotificationCompat.Action.SEMANTIC_ACTION_DELETE, secure = true))
-            State.Confirm -> b.setContentText("Delete “$subject”?")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("Delete “$subject”? “Everywhere” also deletes it on the mail server."))
-                .addAction(broadcastAction(context, n, VERB_DELETE_HERE, R.drawable.ic_action_delete, R.string.action_delete_here, NotificationCompat.Action.SEMANTIC_ACTION_DELETE, secure = true))
-                .addAction(broadcastAction(context, n, VERB_DELETE_EVERYWHERE, R.drawable.ic_action_delete_forever, R.string.action_delete_everywhere, NotificationCompat.Action.SEMANTIC_ACTION_DELETE, secure = true))
-                .addAction(broadcastAction(context, n, VERB_KEEP, R.drawable.ic_action_keep, R.string.action_keep, NotificationCompat.Action.SEMANTIC_ACTION_NONE))
+                .addAction(deleteAction(context, n))
             State.Working -> b.setContentText("Working…").setProgress(0, 0, true).setAutoCancel(false)
         }
         notify(context, notificationId(n.id), b.build())
@@ -185,15 +179,31 @@ object Notifications {
     private fun openAction(context: Context, n: MailNote, icon: Int, label: Int, reply: Boolean) =
         NotificationCompat.Action.Builder(IconCompat.createWithResource(context, icon), context.getString(label), open(context, n.id, reply)).build()
 
+    /** Delete: straight to deleting where the person chose in Settings, otherwise the question. */
+    private fun deleteAction(context: Context, n: MailNote): NotificationCompat.Action {
+        val verb = deleteVerb(DeleteChoice.fromKey(MailDaemonApp.from(context).store.notificationDelete))
+        if (verb != null) return broadcastAction(context, n, verb, R.drawable.ic_action_delete, R.string.action_delete, NotificationCompat.Action.SEMANTIC_ACTION_DELETE, secure = true)
+        val action = "ask:${n.id}"
+        val i = n.putInto(Intent(context, DeleteDialogActivity::class.java)).setAction(action)
+        val pi = PendingIntent.getActivity(context, action.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.Action.Builder(IconCompat.createWithResource(context, R.drawable.ic_action_delete), context.getString(R.string.action_delete), pi)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_DELETE)
+            .setAuthenticationRequired(true)
+            .build()
+    }
+
+    /** The intent that makes the receiver do [verb] to the message. */
+    fun actionIntent(context: Context, n: MailNote, verb: String): Intent =
+        n.putInto(Intent(context, NotificationActionReceiver::class.java)).setAction("$verb:${n.id}").putExtra(EXTRA_VERB, verb)
+
     /**
      * A button that does its work without opening the app. Each message and
      * verb has an action of its own: Android treats intents that differ only
      * in their extras as one.
      */
     private fun broadcastAction(context: Context, n: MailNote, verb: String, icon: Int, label: Int, semantic: Int, secure: Boolean = false): NotificationCompat.Action {
-        val action = "$verb:${n.id}"
-        val i = n.putInto(Intent(context, NotificationActionReceiver::class.java)).setAction(action).putExtra(EXTRA_VERB, verb)
-        val pi = PendingIntent.getBroadcast(context, action.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val i = actionIntent(context, n, verb)
+        val pi = PendingIntent.getBroadcast(context, i.action.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Action.Builder(IconCompat.createWithResource(context, icon), context.getString(label), pi)
             .setSemanticAction(semantic)
             .setShowsUserInterface(false)

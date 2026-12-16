@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import io.github.abnormisdictum.maildaemon.MailDaemonApp
 import io.github.abnormisdictum.maildaemon.data.ApiException
-import io.github.abnormisdictum.maildaemon.data.DeleteChoice
 import io.github.abnormisdictum.maildaemon.data.deleteMessage
 import io.github.abnormisdictum.maildaemon.data.setSeen
 import kotlinx.coroutines.TimeoutCancellationException
@@ -20,14 +19,10 @@ import java.io.IOException
  */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val pressed = intent.getStringExtra(Notifications.EXTRA_VERB) ?: return
+        val verb = intent.getStringExtra(Notifications.EXTRA_VERB) ?: return
         val note = Notifications.MailNote.from(intent) ?: return
         val app = MailDaemonApp.from(context)
-        // Delete goes where the person chose in Settings, or asks.
-        val verb = if (pressed == Notifications.VERB_ASK) Notifications.deleteVerb(DeleteChoice.fromKey(app.store.notificationDelete)) else pressed
         when (verb) {
-            Notifications.VERB_ASK -> Notifications.post(context, note, Notifications.State.Confirm, quiet = true)
-            Notifications.VERB_KEEP -> Notifications.post(context, note, quiet = true)
             Notifications.VERB_READ, Notifications.VERB_DELETE_HERE, Notifications.VERB_DELETE_EVERYWHERE -> {
                 val pending = goAsync()
                 app.scope.launch {
