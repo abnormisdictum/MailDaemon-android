@@ -3,21 +3,29 @@ package io.github.abnormisdictum.maildaemon
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -26,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.abnormisdictum.maildaemon.ui.AppModel
 import io.github.abnormisdictum.maildaemon.ui.AskScreen
 import io.github.abnormisdictum.maildaemon.ui.BlockedScreen
+import io.github.abnormisdictum.maildaemon.ui.Centered
 import io.github.abnormisdictum.maildaemon.ui.ComposeScreen
 import io.github.abnormisdictum.maildaemon.ui.Loading
 import io.github.abnormisdictum.maildaemon.ui.LoginScreen
@@ -38,8 +47,11 @@ import io.github.abnormisdictum.maildaemon.ui.RuleEditScreen
 import io.github.abnormisdictum.maildaemon.ui.RulesScreen
 import io.github.abnormisdictum.maildaemon.ui.Screen
 import io.github.abnormisdictum.maildaemon.ui.ServerScreen
-import io.github.abnormisdictum.maildaemon.ui.isDark
 import io.github.abnormisdictum.maildaemon.ui.SettingsScreen
+import io.github.abnormisdictum.maildaemon.ui.isDark
+import io.github.abnormisdictum.maildaemon.ui.panesFor
+import io.github.abnormisdictum.maildaemon.ui.rememberHinge
+import io.github.abnormisdictum.maildaemon.ui.windowSize
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -115,7 +127,8 @@ private fun Root(m: AppModel) {
         m.notice = null
         snackbar.showSnackbar(text)
     }
-    Box(Modifier.fillMaxSize()) {
+    // On its side a phone has a camera cutout or navigation bar at its left or right: no screen goes under them.
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         when (val phase = m.phase) {
             Phase.Loading -> Loading()
             Phase.Server -> ServerScreen(m)
@@ -142,17 +155,32 @@ private fun Main(m: AppModel) {
     // Keeps each screen's saved state (such as the list's scroll position)
     // while other screens are shown on top of it.
     val saved = rememberSaveableStateHolder()
+    // The open message moves between a pane and a screen of its own as it is, when a device is turned or folded.
+    val reading = remember(mail) {
+        movableContentOf { s: Screen.Message, pane: Boolean ->
+            saved.SaveableStateProvider("message/${s.id}") { MessageScreen(m, mail, s.id, pane) }
+        }
+    }
+    val panes = panesFor(windowSize(), rememberHinge())
     val s = m.screen
-    saved.SaveableStateProvider("${m.stack.lastIndex}/$s") {
-        ShowScreen(m, mail, s)
+    val message = s as? Screen.Message
+    if (s == Screen.Mail || panes != null && message != null) {
+        saved.SaveableStateProvider("mail") {
+            MailScreen(m, mail, panes, message?.id) {
+                if (message != null) reading(message, true) else Centered("Choose a message to read it here.", icon = Icons.Outlined.Email)
+            }
+        }
+    } else if (message != null) {
+        reading(message, false)
+    } else {
+        saved.SaveableStateProvider("${m.stack.lastIndex}/$s") { ShowScreen(m, mail, s) }
     }
 }
 
 @Composable
 private fun ShowScreen(m: AppModel, mail: MailModel, s: Screen) {
     when (s) {
-        Screen.Mail -> MailScreen(m, mail)
-        is Screen.Message -> MessageScreen(m, mail, s.id)
+        Screen.Mail, is Screen.Message -> {} // shown by Main, side by side where there is room
         is Screen.Compose -> ComposeScreen(m, mail, s.mode, s.messageId)
         is Screen.Ask -> AskScreen(m, mail, s)
         Screen.Rules -> RulesScreen(m)

@@ -3,6 +3,7 @@ package io.github.abnormisdictum.maildaemon
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -153,6 +154,10 @@ class AppTest {
                             "from_address":"noreply@klarna.example","date":"2026-12-07T10:00:00Z","seen":true,"view":{"format":"html"},
                             "text_body":"Payment in progress","addresses":[{"field":"to","name":"","address":"pat@x.test"}],"parts":[]}""",
                     )
+                    path == "/mail/messages/s1" && request.method == "GET" -> json(
+                        """{"id":"s1","account_id":"a1","mailbox_id":"b1","subject":"Starred one","from_name":"Klarna","from_address":"noreply@klarna.example",
+                            "date":"2026-12-07T10:00:00Z","seen":true,"starred":true,"view":{"format":"text"},"text_body":"Only text"}""",
+                    )
                     path == "/mail/messages/m-spam" && request.method == "GET" -> json(
                         """{"id":"m-spam","account_id":"a1","mailbox_id":"b1","subject":"You have won a prize that is far too good to be true, claim it today",
                             "from_name":"Casino Royal Customer Service","from_address":"win@casino-royal-promotions.example","date":"2026-12-07T10:00:00Z",
@@ -227,7 +232,8 @@ class AppTest {
         waitFor("Sign in")
         compose.onNode(hasSetTextAction() and hasText("Email")).performTextInput("pat@x.test")
         compose.onNode(hasSetTextAction() and hasText("Password")).performTextInput("secret password")
-        compose.onNode(hasText("Sign in") and hasClickAction()).performClick()
+        // Not a tap: the keyboard, sliding in, moves the button.
+        compose.onNode(hasText("Sign in") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         until("list") { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "count-Starred"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         return scenario
     }
@@ -507,6 +513,7 @@ class AppTest {
         shot("layout-$screen")
         val nodes = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            nodes.first().let { Log.i("LayoutAudit", "SIZE $screen %.0f x %.0f".format(it.size.width / it.layoutInfo.density.density, it.size.height / it.layoutInfo.density.density)) }
             for (n in nodes) {
                 val up = generateSequence(n) { it.parent }.toList()
                 val d = n.layoutInfo.density.density
@@ -545,7 +552,69 @@ class AppTest {
         m.navigate(screen)
     }
 
-    /** Every screen, on a usual phone and on a small one with large text. */
+    /** A device by the size of its window: the emulator's screen, turned and with its pixels counted differently. */
+    private class Device(val name: String, val density: Int, val font: String = "1.0", val turned: Boolean = false, val panes: Boolean = false, val folders: Boolean = false)
+
+    private val devices = listOf(
+        Device("usual", 480),
+        Device("small", 540, "1.3"),
+        Device("tiny", 617),
+        Device("huge-text", 480, "2.0"),
+        Device("phone-turned", 420, turned = true),
+        Device("tablet-upright", 216),
+        Device("unfolded", 203, panes = true),
+        Device("tablet", 240, turned = true, panes = true, folders = true),
+    )
+
+    private fun become(d: Device) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.setRotation(if (d.turned) UiAutomation.ROTATION_FREEZE_90 else UiAutomation.ROTATION_FREEZE_0)
+        shellWait("wm size 1080x1920")
+        shellWait("wm density ${d.density}")
+        shellWait("settings put system font_scale ${d.font}")
+        Thread.sleep(2_500)
+    }
+
+    private fun becomeItselfAgain() {
+        shellWait("settings put system font_scale 1.0")
+        shellWait("wm density reset")
+        shellWait("wm size reset")
+        InstrumentationRegistry.getInstrumentation().uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        Thread.sleep(2_000)
+    }
+
+    private fun isShown(m: SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** What is being written or read stays when the device is turned, folded or resized. */
+    @Test
+    fun turningAndFoldingLoseNothing() {
+        val scenario = signIn()
+        try {
+            scenario.go(Screen.Compose())
+            waitFor("Subject")
+            compose.onNode(hasSetTextAction() and hasText("Subject")).performTextInput("Half written")
+            for (d in devices.filter { it.name in setOf("phone-turned", "unfolded", "tablet", "usual") }) {
+                become(d)
+                waitFor("Half written")
+            }
+            scenario.go(Screen.Message("m-spam"))
+            waitFor("Marked as spam")
+            for (d in devices.filter { it.name in setOf("unfolded", "phone-turned", "tablet") }) {
+                become(d)
+                waitFor("Marked as spam")
+                until("list beside the message on ${d.name}, ${d.panes}") { d.panes == isShown(hasTestTag("message-list")) }
+            }
+            // On the tablet another message takes the open one's place, and closing it leaves the list.
+            compose.onNodeWithText("Starred one").performClick()
+            until("the other message") { isShown(hasText("Only text")) && !isShown(hasText("Marked as spam")) }
+            scenario.onActivity { a -> assertEquals(2, ViewModelProvider(a)[AppModel::class.java].stack.size) }
+        } finally {
+            becomeItselfAgain()
+        }
+        scenario.close()
+    }
+
+    /** Every screen, on phones, foldables and tablets, upright and turned, with small and large text. */
     @Test
     fun everyScreenIsWellLaidOut() {
         val problems = mutableListOf<String>()
@@ -554,13 +623,13 @@ class AppTest {
             actions = listOf(MailAction("tag", tags = listOf("news")), MailAction("move"), MailAction("delete", fromServer = false)),
         )
         try {
-            shellWait("wm size 1080x2340")
-            for ((name, density, font) in listOf(Triple("usual", 480, "1.0"), Triple("small", 540, "1.3"))) {
-                shellWait("wm density $density")
-                shellWait("settings put system font_scale $font")
-                Thread.sleep(2_000)
+            for (device in devices) {
+                val name = device.name
+                become(device)
                 var scenario = if (name == "usual") signIn() else signInAgain()
                 audit("$name-list", problems)
+                if (device.panes != isShown(hasText("Choose a message to read it here."))) problems += "$name: the reading pane is ${if (device.panes) "missing" else "there"}"
+                if (device.folders == isShown(hasContentDescription("Folders"))) problems += "$name: the folders are ${if (device.folders) "not always there" else "out of reach"}"
                 for ((title, screen, sign) in listOf(
                     Triple("message", Screen.Message("m-spam"), "Not spam"),
                     Triple("rules", Screen.Rules, "Filter new mail for spam"),
@@ -590,9 +659,11 @@ class AppTest {
                 compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
 
                 compose.onNode(hasContentDescription("Cancel selection")).performClick()
-                compose.onNode(hasContentDescription("Folders")).performClick()
-                Thread.sleep(800)
-                audit("$name-drawer", problems)
+                if (!device.folders) {
+                    compose.onNode(hasContentDescription("Folders")).performClick()
+                    Thread.sleep(800)
+                    audit("$name-drawer", problems)
+                }
 
                 // Screens of states the fake server is not in.
                 fun show(title: String, sign: String, content: @Composable (AppModel) -> Unit) {
@@ -611,10 +682,7 @@ class AppTest {
             }
         } finally {
             problems.distinct().forEach { Log.i("LayoutAudit", "PROBLEM $it") }
-            shellWait("settings put system font_scale 1.0")
-            shellWait("wm density reset")
-            shellWait("wm size reset")
-            Thread.sleep(2_000)
+            becomeItselfAgain()
         }
         assertTrue("Layout problems:\n" + problems.distinct().joinToString("\n"), problems.isEmpty())
     }

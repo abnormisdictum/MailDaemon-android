@@ -352,6 +352,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    /** Opens a message of the list, in place of one that is open beside it. */
+    fun read(id: String) {
+        closeMessage()
+        navigate(Screen.Message(id))
+    }
+
+    fun closeMessage() {
+        if (screen is Screen.Message) back()
+    }
+
     /** Opens a message from a notification. */
     fun openMessage(id: String) {
         if (phase != Phase.Main) {

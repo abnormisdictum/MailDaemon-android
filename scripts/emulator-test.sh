@@ -5,7 +5,8 @@
 set -u
 ./gradlew --no-daemon installDebug installDebugAndroidTest || exit 1
 adb logcat -c
-out=$(adb shell am instrument -w -r io.github.abnormisdictum.maildaemon.debug.test/androidx.test.runner.AndroidJUnitRunner)
+# TESTS: a comma-separated list of tests, for all when empty.
+out=$(adb shell am instrument -w -r ${TESTS:+-e class "$TESTS"} io.github.abnormisdictum.maildaemon.debug.test/androidx.test.runner.AndroidJUnitRunner)
 echo "$out" | grep -vE "^INSTRUMENTATION_STATUS: (class|current|id|numtests)=|^\s+at (androidx|org\.junit|java|android|kotlin)" | head -300
 echo "--- layout ---"
 adb logcat -d -v raw -s LayoutAudit:I

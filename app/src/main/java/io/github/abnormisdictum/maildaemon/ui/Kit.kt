@@ -5,15 +5,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -70,10 +75,13 @@ import androidx.compose.ui.unit.dp
 // and the buttons at the bottom. Sizes follow Material 3: 16 dp margins, rows
 // of at least 56 dp, touch areas of 48 dp.
 
+/** Fills what a Scaffold leaves free, above the keyboard. */
+fun Modifier.fit(pad: PaddingValues) = padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()
+
 /** A scrolling page whose content stays a readable width on tablets. */
 @Composable
 fun Page(pad: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fit(pad).verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(bottom = 24.dp), content = content)
     }
 }
@@ -212,11 +220,11 @@ fun <T> DropdownField(label: String, value: T, options: List<T>, name: (T) -> St
     }
 }
 
-/** Two or three short choices side by side, all equally wide and on one line; with large text, below each other. */
+/** Two or three short choices side by side, all equally wide and on one line; below each other where that is too narrow. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun <T> Segments(value: T, options: List<Pair<T, String>>, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
-    if (largeText()) {
+    if (isTight()) {
         Column(modifier) { for ((option, label) in options) RadioRow(label, option == value) { onPick(option) } }
         return
     }
@@ -229,25 +237,30 @@ fun <T> Segments(value: T, options: List<Pair<T, String>>, modifier: Modifier = 
     }
 }
 
-/** What a page is for, on a bar that stays at the bottom, above the keyboard. */
+/** What a page is for, on a bar that stays at the bottom, above the keyboard; away while typing on a screen with no room for both. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BottomActions(error: String? = null, buttons: @Composable RowScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    if (isShort(windowSize()) && WindowInsets.isImeVisible) return
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
             ErrorText(error)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = buttons)
         }
     }
 }
 
-/** Whether the phone's text is so large that words need the room of anything beside them. */
+/** Whether the text is so large, or the screen so narrow, that words need the room of anything beside them. */
 @Composable
-private fun largeText() = LocalDensity.current.fontScale > 1.15f
+fun isTight() = LocalDensity.current.fontScale > 1.15f || windowSize().width < 340.dp
 
 /** An icon and a short label for a button, on one line. */
 @Composable
 fun ButtonLabel(text: String, icon: ImageVector? = null) {
-    if (icon != null && !largeText()) {
+    if (icon != null && !isTight()) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
     }

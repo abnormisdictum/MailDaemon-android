@@ -144,11 +144,18 @@ class Api(private val store: AppStore) {
         throw ApiException(p)
     }
 
-    suspend inline fun <reified T> get(path: String): T = json.decodeFromString(raw("GET", path))
+    /** Reads an answer; one this app does not understand is an error to show, not a crash. */
+    inline fun <reified T> decode(text: String): T = try {
+        json.decodeFromString(text)
+    } catch (e: IllegalArgumentException) {
+        throw ApiException(Problem(status = 0, detail = "The server sent an answer this app does not understand. They may be of different versions."))
+    }
+
+    suspend inline fun <reified T> get(path: String): T = decode(raw("GET", path))
 
     suspend inline fun <reified T> send(method: String, path: String, body: JsonElement? = null, slow: Boolean = false): T {
         val text = raw(method, path, body?.toString(), slow)
-        return json.decodeFromString(text.ifBlank { "{}" })
+        return decode(text.ifBlank { "{}" })
     }
 
     suspend fun call(method: String, path: String, body: JsonElement? = null) {

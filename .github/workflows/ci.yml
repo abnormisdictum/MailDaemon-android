@@ -120,7 +120,17 @@ jobs:
   # The app on an emulator (plain AOSP, no Google services) against a fake
   # MailDaemon server: list counts and scrolling of long messages. The
   # screenshots are kept as an artifact.
+  # The oldest Android the app runs on (screens only), and a current one (everything).
   emulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 34
+            tests: ""
+          - api: 26
+            profile: pixel_2 # Android 8 cannot imitate larger screens than its own
+            tests: io.github.abnormisdictum.maildaemon.AppTest#everyScreenIsWellLaidOut,io.github.abnormisdictum.maildaemon.AppTest#turningAndFoldingLoseNothing
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -145,17 +155,20 @@ jobs:
 
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
+          profile: ${{ matrix.profile }}
           target: default
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: ./scripts/emulator-test.sh
+        env:
+          TESTS: ${{ matrix.tests }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: emulator-screenshots
+          name: emulator-screenshots-${{ matrix.api }}
           path: shots/
           if-no-files-found: ignore
           retention-days: 14

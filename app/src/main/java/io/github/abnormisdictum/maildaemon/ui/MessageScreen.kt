@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -67,9 +68,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -104,7 +108,9 @@ import kotlinx.coroutines.withContext
 private enum class MsgAsk { Delete, Move, Tag, Importance }
 
 @Composable
-fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
+fun MessageScreen(m: AppModel, mail: MailModel, id: String, pane: Boolean) {
+    val size = windowSize()
+    val short = isShort(size)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var msg by remember(id) { mutableStateOf<MessageDetail?>(null) }
@@ -173,14 +179,13 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
     }
     Scaffold(
         topBar = {
-            BackBar("", onBack = { m.back() }) {
+            BackBar("", onBack = { m.back() }, close = pane) {
                 if (d != null) {
-                    IconButton(onClick = { act(MailAction(if (d.starred) "unstar" else "star")) }) {
-                        if (d.starred) {
-                            Icon(Icons.Filled.Star, "Remove star", tint = MailColors.star)
-                        } else {
-                            Icon(Icons.Outlined.StarBorder, "Star")
-                        }
+                    fun star() = act(MailAction(if (d.starred) "unstar" else "star"))
+                    val narrow = size.width < 340.dp
+                    if (short) IconButton(onClick = { m.navigate(Screen.Compose(ComposeMode.Reply, d.id)) }) { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = "Reply") }
+                    if (!narrow) IconButton(onClick = { star() }) {
+                        if (d.starred) Icon(Icons.Filled.Star, "Remove star", tint = MailColors.star) else Icon(Icons.Outlined.StarBorder, "Star")
                     }
                     SpamButton(MailAction(if (d.spam || mail.isJunk(d.mailboxId)) "not_spam" else "spam"), onClick = ::markSpam)
                     IconButton(onClick = { ask = MsgAsk.Delete }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete") }
@@ -188,6 +193,11 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
                         DropdownMenu(menu, { menu = false }) {
                             fun pick(a: () -> Unit): () -> Unit = { menu = false; a() }
+                            if (short) {
+                                DropdownMenuItem(text = { Text("Reply all") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.ReplyAll, null) }, onClick = pick { m.navigate(Screen.Compose(ComposeMode.ReplyAll, d.id)) })
+                                DropdownMenuItem(text = { Text("Forward") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, null) }, onClick = pick { m.navigate(Screen.Compose(ComposeMode.Forward, d.id)) })
+                            }
+                            if (narrow) DropdownMenuItem(text = { Text(if (d.starred) "Remove star" else "Star") }, leadingIcon = { Icon(Icons.Outlined.StarBorder, null) }, onClick = pick { star() })
                             DropdownMenuItem(text = { Text("Mark as unread") }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) }, onClick = pick { act(MailAction("unseen"), leave = true) })
                             DropdownMenuItem(text = { Text("Move…") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = pick { ask = MsgAsk.Move })
                             DropdownMenuItem(text = { Text("Importance…") }, leadingIcon = { Icon(Icons.Outlined.PriorityHigh, null) }, onClick = pick { ask = MsgAsk.Importance })
@@ -221,61 +231,75 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                 }
             }
         },
-        bottomBar = { if (d != null) ReplyBar { m.navigate(Screen.Compose(it, d.id)) } },
+        bottomBar = { if (d != null && !short) ReplyBar { m.navigate(Screen.Compose(it, d.id)) } },
     ) { pad ->
         when {
             d == null && error != null -> Centered(error!!, Modifier.padding(pad))
             d == null -> Loading(Modifier.padding(pad))
             else -> {
                 val html = d.view.format == "html" && webViewAvailable(context)
-                BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
-                    // An HTML message scrolls by itself; what stands above it never takes more than half the screen.
-                    val top = if (html) Modifier.heightIn(max = maxHeight / 2).verticalScroll(rememberScrollState()) else Modifier
-                    Column(if (html) Modifier else Modifier.verticalScroll(rememberScrollState())) {
-                        Column(top) {
-                            Header(d, details, onToggle = { details = !details }, onUntag = { act(MailAction("untag", tags = listOf(it))) })
-                            if (d.spam) Banner(
-                                Icons.Outlined.Report, "Marked as spam", d.spamReason, "Not spam",
-                                MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer,
-                            ) { markSpam(MailAction("not_spam")) }
-                            summary?.let { s ->
-                                Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                                    Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
-                                        Text("Summary", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp).weight(1f))
-                                        if (summarizing) SmallSpinner()
-                                        IconButton(onClick = { summary = null }, enabled = !summarizing) { Icon(Icons.Filled.Close, "Close summary") }
-                                    }
-                                    Text(s.ifBlank { "Thinking…" }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
-                                }
+                val head: @Composable () -> Unit = {
+                    Header(d, details, onToggle = { details = !details }, onUntag = { act(MailAction("untag", tags = listOf(it))) })
+                    if (d.spam) Banner(
+                        Icons.Outlined.Report, "Marked as spam", d.spamReason, "Not spam",
+                        MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer,
+                    ) { markSpam(MailAction("not_spam")) }
+                    summary?.let { s ->
+                        Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                            Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                                Text("Summary", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp).weight(1f))
+                                if (summarizing) SmallSpinner()
+                                IconButton(onClick = { summary = null }, enabled = !summarizing) { Icon(Icons.Filled.Close, "Close summary") }
                             }
-                            Attachments(d.attachments, onOpen = { p ->
-                                scope.launch {
-                                    try {
-                                        openPart(context, m.api, p)
-                                    } catch (e: ApiException) {
-                                        m.notice = e.message
-                                    }
-                                }
-                            }, onSave = { p ->
-                                saving = p
-                                saveLauncher.launch(Format.safeFileName(p.filename, "attachment"))
-                            })
-                            if (html && d.view.remote > 0 && !external) {
-                                val n = d.view.remote
-                                Banner(
-                                    Icons.Outlined.Image, (if (n == 1) "1 image blocked" else "$n images blocked") + if (d.view.trackers > 0) " (${d.view.trackers} trackers)" else "", "", "Show",
-                                    MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface,
-                                ) { external = true }
+                            Text(s.ifBlank { "Thinking…" }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+                        }
+                    }
+                    Attachments(d.attachments, onOpen = { p ->
+                        scope.launch {
+                            try {
+                                openPart(context, m.api, p)
+                            } catch (e: ApiException) {
+                                m.notice = e.message
                             }
                         }
-                        HorizontalDivider(Modifier.padding(top = 8.dp))
-                        if (html) {
-                            MailWebView(m.api, m.store.serverUrl, "/mail/messages/${d.id}/html?scroll=1" + if (external) "&external=1" else "", Modifier.weight(1f).fillMaxWidth())
-                        } else {
+                    }, onSave = { p ->
+                        saving = p
+                        saveLauncher.launch(Format.safeFileName(p.filename, "attachment"))
+                    })
+                    if (html && d.view.remote > 0 && !external) {
+                        val n = d.view.remote
+                        Banner(
+                            Icons.Outlined.Image, (if (n == 1) "1 image blocked" else "$n images blocked") + if (d.view.trackers > 0) " (${d.view.trackers} trackers)" else "", "", "Show",
+                            MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface,
+                        ) { external = true }
+                    }
+                }
+                val web = remember(d.id) {
+                    movableContentOf { modifier: Modifier ->
+                        MailWebView(m.api, m.store.serverUrl, "/mail/messages/${d.id}/html?scroll=1" + if (external) "&external=1" else "", modifier)
+                    }
+                }
+                BoxWithConstraints(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    // An HTML message scrolls by itself: what is about it stands
+                    // above in at most half the height, or beside it on a phone on its side.
+                    when {
+                        !html -> Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 840.dp).fillMaxWidth()) {
+                            head()
+                            HorizontalDivider(Modifier.padding(top = 8.dp))
                             SelectionContainer {
                                 Text(d.textBody.ifBlank { "(no text)" }, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
                             }
+                        }
+                        short && maxWidth >= 600.dp -> Row {
+                            Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState())) { head() }
+                            VerticalDivider()
+                            web(Modifier.weight(1f).fillMaxHeight())
+                        }
+                        else -> Column {
+                            Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight / 2).verticalScroll(rememberScrollState())) { head() }
+                            HorizontalDivider(Modifier.padding(top = 8.dp))
+                            web(Modifier.weight(1f).fillMaxWidth())
                         }
                     }
                 }
@@ -369,16 +393,17 @@ private fun Header(d: MessageDetail, details: Boolean, onToggle: () -> Unit, onU
     }
 }
 
-/** The three ways to answer, always in reach of the thumb. */
+/** The three ways to answer, always in reach of the thumb: in words, or as icons where the words do not fit. */
 @Composable
 private fun ReplyBar(onAnswer: (ComposeMode) -> Unit) {
+    val words = windowSize().width / LocalDensity.current.fontScale >= 240.dp
     BottomActions {
         for ((mode, label, icon) in listOf(
             Triple(ComposeMode.Reply, "Reply", Icons.AutoMirrored.Filled.Reply),
             Triple(ComposeMode.ReplyAll, "Reply all", Icons.AutoMirrored.Filled.ReplyAll),
             Triple(ComposeMode.Forward, "Forward", Icons.AutoMirrored.Filled.Forward),
         )) {
-            FilledTonalButton(onClick = { onAnswer(mode) }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { ButtonLabel(label, icon) }
+            FilledTonalButton(onClick = { onAnswer(mode) }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { if (words) ButtonLabel(label, icon) else Icon(icon, contentDescription = label) }
         }
     }
 }

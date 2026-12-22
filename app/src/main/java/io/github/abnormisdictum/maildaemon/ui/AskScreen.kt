@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -112,34 +112,36 @@ fun AskScreen(m: AppModel, mail: MailModel, start: Screen.Ask) {
     LaunchedEffect(turns.size, turns.lastOrNull()?.text) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size - 1) }
 
     Scaffold(topBar = { BackBar("Ask AI", onBack = { m.back() }) }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
-            LazyColumn(Modifier.weight(1f), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                if (turns.isEmpty()) item { AskIntro { question = it } }
-                itemsIndexed(turns) { _, t -> TurnView(m, t) }
-            }
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                Box {
-                    AssistChip(
-                        onClick = { scopeMenu = true },
-                        label = { Text("Looking in: ${chosen.label}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) },
-                    )
-                    DropdownMenu(scopeMenu, { scopeMenu = false }) {
-                        for (s in scopes) DropdownMenuItem(text = { Text(s.label) }, onClick = { chosen = s; scopeMenu = false })
-                    }
+        Box(Modifier.fit(pad), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+                LazyColumn(Modifier.weight(1f), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    if (turns.isEmpty()) item { AskIntro { question = it } }
+                    itemsIndexed(turns) { _, t -> TurnView(m, t) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        question, { question = it.take(2000) },
-                        placeholder = { Text("Ask a question") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { ask() }),
-                        shape = RoundedCornerShape(28.dp),
-                        maxLines = 4,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilledIconButton(onClick = { ask() }, enabled = !busy && question.isNotBlank(), modifier = Modifier.size(48.dp)) {
-                        if (busy) SmallSpinner() else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask")
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                    Box {
+                        AssistChip(
+                            onClick = { scopeMenu = true },
+                            label = { Text("Looking in: ${chosen.label}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) },
+                        )
+                        DropdownMenu(scopeMenu, { scopeMenu = false }) {
+                            for (s in scopes) DropdownMenuItem(text = { Text(s.label) }, onClick = { chosen = s; scopeMenu = false })
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            question, { question = it.take(2000) },
+                            placeholder = { Text("Ask a question") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { ask() }),
+                            shape = RoundedCornerShape(28.dp),
+                            maxLines = 4,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilledIconButton(onClick = { ask() }, enabled = !busy && question.isNotBlank(), modifier = Modifier.size(48.dp)) {
+                            if (busy) SmallSpinner() else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask")
+                        }
                     }
                 }
             }

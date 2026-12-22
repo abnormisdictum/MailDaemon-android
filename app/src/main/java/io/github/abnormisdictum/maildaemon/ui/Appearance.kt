@@ -46,7 +46,7 @@ fun AppearanceSettings(t: ThemeSettings, onChange: (ThemeSettings) -> Unit) {
                 if (wallpaper) "Choosing one turns the wallpaper's colours off." else accentNamed(t.accent).name,
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp),
             )
-            FlowRow(maxItemsInEachRow = 5, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            FlowRow(maxItemsInEachRow = if (windowSize().width < 600.dp) 5 else 10, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 for (a in Accents) AccentDot(a, chosen = !wallpaper && a.name == t.accent) { onChange(t.copy(accent = a.name, wallpaper = false)) }
             }
         }

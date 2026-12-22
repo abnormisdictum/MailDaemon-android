@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.PermanentDrawerSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,9 +81,9 @@ private fun icon(role: String): ImageVector = when (role) {
     else -> Icons.Outlined.Folder
 }
 
-/** Accounts with their folders, tags, and the other screens. */
+/** Accounts with their folders, tags, and the other screens: slid in, or always there on a large screen. */
 @Composable
-fun FolderDrawer(m: AppModel, mail: MailModel, close: () -> Unit) {
+fun FolderDrawer(m: AppModel, mail: MailModel, permanent: Boolean, close: () -> Unit) {
     var ask by remember { mutableStateOf<FolderAsk?>(null) }
     // Collapsed accounts and tags, as in the web app; remembered on the phone.
     var collapsed by remember { mutableStateOf(m.store.collapsedAccounts) }
@@ -91,6 +93,7 @@ fun FolderDrawer(m: AppModel, mail: MailModel, close: () -> Unit) {
         m.store.collapsedAccounts = collapsed
     }
     fun go(p: Place) {
+        m.closeMessage()
         mail.open(p)
         close()
     }
@@ -98,7 +101,7 @@ fun FolderDrawer(m: AppModel, mail: MailModel, close: () -> Unit) {
         close()
         m.navigate(s)
     }
-    ModalDrawerSheet {
+    DrawerSheet(permanent) {
         LazyColumn(Modifier.padding(horizontal = 12.dp)) {
             item {
                 Column(Modifier.padding(16.dp)) {
@@ -187,6 +190,15 @@ fun FolderDrawer(m: AppModel, mail: MailModel, close: () -> Unit) {
             mail.deleteFolder(a.box)
         }
         null -> {}
+    }
+}
+
+@Composable
+private fun DrawerSheet(permanent: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (permanent) {
+        PermanentDrawerSheet(Modifier.width(300.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
+    } else {
+        ModalDrawerSheet(content = content)
     }
 }
 

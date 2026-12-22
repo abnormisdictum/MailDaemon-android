@@ -12,12 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -215,57 +214,59 @@ fun ComposeScreen(m: AppModel, mail: MailModel, mode: ComposeMode, sourceId: Str
             if (error != null) Centered(error!!, Modifier.padding(pad)) else Loading(Modifier.padding(pad))
             return@Scaffold
         }
-        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
-            AccountPicker(mail, d.accountId, enabled = mode == ComposeMode.New) { draft = d.copy(accountId = it) }
-            Field("To", d.to, KeyboardType.Email, trailing = {
-                if (!showCc) TextButton(onClick = { showCc = true }) { Text("Cc/Bcc") }
-            }) { draft = d.copy(to = it) }
-            if (showCc) {
-                Field("Cc", d.cc, KeyboardType.Email) { draft = d.copy(cc = it) }
-                Field("Bcc", d.bcc, KeyboardType.Email) { draft = d.copy(bcc = it) }
-            }
-            Field("Subject", d.subject, KeyboardType.Text) { draft = d.copy(subject = it) }
-            if (files.isNotEmpty()) {
-                FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (f in files.toList()) {
-                        InputChip(
-                            selected = false,
-                            onClick = { files.remove(f) },
-                            label = { Text("${f.name} (${Format.size(f.bytes.size.toLong())})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp)) },
-                            trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${f.name}", Modifier.size(18.dp)) },
-                        )
+        Box(Modifier.fit(pad).verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 840.dp).fillMaxWidth()) {
+                AccountPicker(mail, d.accountId, enabled = mode == ComposeMode.New) { draft = d.copy(accountId = it) }
+                Field("To", d.to, KeyboardType.Email, trailing = {
+                    if (!showCc) TextButton(onClick = { showCc = true }) { Text("Cc/Bcc") }
+                }) { draft = d.copy(to = it) }
+                if (showCc) {
+                    Field("Cc", d.cc, KeyboardType.Email) { draft = d.copy(cc = it) }
+                    Field("Bcc", d.bcc, KeyboardType.Email) { draft = d.copy(bcc = it) }
+                }
+                Field("Subject", d.subject, KeyboardType.Text) { draft = d.copy(subject = it) }
+                if (files.isNotEmpty()) {
+                    FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (f in files.toList()) {
+                            InputChip(
+                                selected = false,
+                                onClick = { files.remove(f) },
+                                label = { Text("${f.name} (${Format.size(f.bytes.size.toLong())})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp)) },
+                                trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${f.name}", Modifier.size(18.dp)) },
+                            )
+                        }
                     }
                 }
-            }
-            if (m.ai.available && mode != ComposeMode.New && mode != ComposeMode.Forward) {
-                if (!aiOpen) {
-                    TextButton(onClick = { aiOpen = true }, modifier = Modifier.padding(horizontal = 4.dp)) { ButtonLabel("Draft a reply with AI", Icons.Outlined.AutoAwesome) }
-                } else {
-                    AiDraft(instruction, drafting, onInstruction = { instruction = it.take(1000) }) { writeDraft() }
+                if (m.ai.available && mode != ComposeMode.New && mode != ComposeMode.Forward) {
+                    if (!aiOpen) {
+                        TextButton(onClick = { aiOpen = true }, modifier = Modifier.padding(horizontal = 4.dp)) { ButtonLabel("Draft a reply with AI", Icons.Outlined.AutoAwesome) }
+                    } else {
+                        AiDraft(instruction, drafting, onInstruction = { instruction = it.take(1000) }) { writeDraft() }
+                    }
                 }
-            }
-            Box(Modifier.padding(horizontal = 16.dp)) { ErrorText(error) }
-            // A reply starts with the cursor above the quoted text and the keyboard up.
-            var bodyField by remember { mutableStateOf(TextFieldValue(d.body, TextRange(0))) }
-            if (bodyField.text != d.body) bodyField = TextFieldValue(d.body, TextRange(0))
-            val bodyFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                if (mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll) {
-                    try { bodyFocus.requestFocus() } catch (_: IllegalStateException) {}
+                Box(Modifier.padding(horizontal = 16.dp)) { ErrorText(error) }
+                // A reply starts with the cursor above the quoted text and the keyboard up.
+                var bodyField by remember { mutableStateOf(TextFieldValue(d.body, TextRange(0))) }
+                if (bodyField.text != d.body) bodyField = TextFieldValue(d.body, TextRange(0))
+                val bodyFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    if (mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll) {
+                        try { bodyFocus.requestFocus() } catch (_: IllegalStateException) {}
+                    }
                 }
+                TextField(
+                    bodyField, { bodyField = it; if (it.text != d.body) draft = d.copy(body = it.text) },
+                    placeholder = { Text("Message") },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).focusRequester(bodyFocus),
+                )
             }
-            TextField(
-                bodyField, { bodyField = it; if (it.text != d.body) draft = d.copy(body = it.text) },
-                placeholder = { Text("Message") },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).focusRequester(bodyFocus),
-            )
         }
     }
 

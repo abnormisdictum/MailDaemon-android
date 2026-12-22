@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -110,9 +111,11 @@ import kotlinx.coroutines.launch
 /** The bulk actions that ask something first. */
 private enum class Ask { Delete, Move, Tag, Untag, Importance }
 
+/** The list of messages; with [panes], beside the message [reading] shows, and beside the folders. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun MailScreen(m: AppModel, mail: MailModel) {
+fun MailScreen(m: AppModel, mail: MailModel, panes: Panes?, openId: String?, reading: @Composable () -> Unit) {
+    val folders = panes?.folders == true
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf<Ask?>(null) }
@@ -129,36 +132,45 @@ fun MailScreen(m: AppModel, mail: MailModel) {
         }
     }
 
+    LaunchedEffect(folders) { if (folders) drawer.close() }
     ModalNavigationDrawer(
         drawerState = drawer,
-        drawerContent = {
-            FolderDrawer(m, mail) { scope.launch { drawer.close() } }
-        },
+        gesturesEnabled = !folders,
+        drawerContent = { if (!folders) FolderDrawer(m, mail, permanent = false) { scope.launch { drawer.close() } } },
     ) {
-        Scaffold(
-            topBar = {
-                when {
-                    mail.selecting -> SelectionBar(mail) { asking = it }
-                    searching -> SearchBar(mail) { searching = false }
-                    else -> ListBar(mail, onMenu = { scope.launch { drawer.open() } }, onSearch = { searching = true })
+        Row(Modifier.fillMaxSize()) {
+            if (folders) FolderDrawer(m, mail, permanent = true) {}
+            Box(if (panes == null) Modifier.weight(1f) else Modifier.width(panes.list)) {
+                Scaffold(
+                    topBar = {
+                        when {
+                            mail.selecting -> SelectionBar(mail) { asking = it }
+                            searching -> SearchBar(mail) { searching = false }
+                            else -> ListBar(mail, onMenu = if (folders) null else ({ scope.launch { drawer.open() } }), onSearch = { searching = true })
+                        }
+                    },
+                    floatingActionButton = {
+                        if (!mail.selecting) {
+                            ExtendedFloatingActionButton(
+                                onClick = { m.navigate(Screen.Compose()) },
+                                icon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                text = { Text("Write") },
+                            )
+                        }
+                    },
+                ) { pad ->
+                    PullToRefreshBox(
+                        isRefreshing = mail.refreshing,
+                        onRefresh = { mail.refresh(pull = true) },
+                        modifier = Modifier.padding(pad).fillMaxSize(),
+                    ) {
+                        MessageList(m, mail, openId)
+                    }
                 }
-            },
-            floatingActionButton = {
-                if (!mail.selecting) {
-                    ExtendedFloatingActionButton(
-                        onClick = { m.navigate(Screen.Compose()) },
-                        icon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-                        text = { Text("Write") },
-                    )
-                }
-            },
-        ) { pad ->
-            PullToRefreshBox(
-                isRefreshing = mail.refreshing,
-                onRefresh = { mail.refresh(pull = true) },
-                modifier = Modifier.padding(pad).fillMaxSize(),
-            ) {
-                MessageList(m, mail)
+            }
+            if (panes != null) {
+                Box(Modifier.width(panes.gap).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                Box(Modifier.weight(1f)) { reading() }
             }
         }
     }
@@ -229,7 +241,7 @@ fun MailScreen(m: AppModel, mail: MailModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ListBar(mail: MailModel, onMenu: () -> Unit, onSearch: () -> Unit) {
+private fun ListBar(mail: MailModel, onMenu: (() -> Unit)?, onSearch: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
         title = {
@@ -242,7 +254,7 @@ private fun ListBar(mail: MailModel, onMenu: () -> Unit, onSearch: () -> Unit) {
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        navigationIcon = { IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, contentDescription = "Folders") } },
+        navigationIcon = { if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, contentDescription = "Folders") } },
         actions = {
             IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, contentDescription = "Search") }
             IconButton(onClick = { menu = true }) {
@@ -387,7 +399,7 @@ private fun SelectionBar(mail: MailModel, ask: (Ask) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageList(m: AppModel, mail: MailModel) {
+private fun MessageList(m: AppModel, mail: MailModel, openId: String?) {
     val state = rememberLazyListState()
     var deleting by remember { mutableStateOf<MessageSummary?>(null) }
     val swiped: (SwipeAction, MessageSummary) -> Unit = { action, msg ->
@@ -432,9 +444,7 @@ private fun MessageList(m: AppModel, mail: MailModel) {
         when {
             mail.loading -> Loading()
             mail.loadError != null -> Centered(mail.loadError!!, icon = Icons.Outlined.CloudOff) { TextButton(onClick = { mail.refresh(pull = true) }) { Text("Try again") } }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                item { Centered(if (mail.filter.query.isNotBlank() || mail.filter.active) "No messages match." else "No messages here.", icon = Icons.Outlined.Inbox) }
-            }
+            else -> Centered(if (mail.filter.query.isNotBlank() || mail.filter.active) "No messages match." else "No messages here.", icon = Icons.Outlined.Inbox)
         }
         return
     }
@@ -455,7 +465,8 @@ private fun MessageList(m: AppModel, mail: MailModel) {
                     MessageRow(
                         msg,
                         selected = mail.allMatching || r.selectIds.all { it in mail.selected },
-                        onClick = { if (mail.selecting) mail.toggleMany(r.selectIds) else m.navigate(Screen.Message(msg.id)) },
+                        onClick = { if (mail.selecting) mail.toggleMany(r.selectIds) else m.read(msg.id) },
+                        open = msg.id == openId,
                         onLongClick = { mail.toggleMany(r.selectIds) },
                         onStar = { mail.apply(Target.Ids(listOf(msg.id)), MailAction(if (msg.starred) "unstar" else "star")) },
                         spam = mail.spamAction(listOf(msg)),
@@ -534,8 +545,14 @@ fun MessageRow(
     onToggleThread: () -> Unit = {},
     unread: Boolean = !msg.seen,
     child: Boolean = false,
+    open: Boolean = false,
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else if (child) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent
+    val bg = when {
+        selected -> MaterialTheme.colorScheme.secondaryContainer
+        open -> MaterialTheme.colorScheme.surfaceContainerHighest
+        child -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> Color.Transparent
+    }
     Row(
         Modifier.fillMaxWidth().background(bg).combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = 88.dp).padding(start = if (child) 32.dp else 16.dp),
@@ -636,7 +653,7 @@ internal fun DeleteDialog(count: Int, onDismiss: () -> Unit, onConfirm: (Boolean
         onDismissRequest = onDismiss,
         title = { Text("Delete $what?") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 RadioRow("Only in MailDaemon", !fromServer, help = "Stays on the mail server and is not downloaded again.") { fromServer = false }
                 RadioRow("In MailDaemon and on the server", fromServer, help = "Removed from its folder on the mail server for good. This cannot be undone.") { fromServer = true }
             }

@@ -3,6 +3,7 @@ package io.github.abnormisdictum.maildaemon.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -115,8 +116,8 @@ fun RuleEditScreen(m: AppModel, mail: MailModel, initial: Rule) {
         topBar = { BackBar(if (rule.id.isNotEmpty()) "Edit rule" else if (rule.isSpamRule) "New spam rule" else "New rule", onBack = { m.back() }) },
         bottomBar = {
             BottomActions(error) {
-                OutlinedButton(onClick = { run { preview = m.api.previewRule(named) } }, enabled = !busy, modifier = Modifier.weight(1f)) { ButtonLabel("Preview") }
-                Button(onClick = { run { m.api.saveRule(named); m.back() } }, enabled = !busy, modifier = Modifier.weight(1f)) { ButtonLabel("Save") }
+                OutlinedButton(onClick = { run { preview = m.api.previewRule(named) } }, enabled = !busy, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.weight(1f)) { ButtonLabel("Preview") }
+                Button(onClick = { run { m.api.saveRule(named); m.back() } }, enabled = !busy, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.weight(1f)) { ButtonLabel("Save") }
             }
         },
     ) { pad ->
