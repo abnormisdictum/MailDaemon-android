@@ -6,40 +6,48 @@ import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -48,12 +56,47 @@ private fun SignInFrame(content: @Composable () -> Unit) {
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(32.dp))
-        Icon(Icons.Outlined.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(8.dp))
-        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.padding(top = 40.dp, bottom = 24.dp)) {
+            Icon(Icons.Outlined.Email, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(16.dp).size(32.dp))
+        }
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             content()
         }
     }
+}
+
+/** The title of a sign-in step and a line about it, in the middle. */
+@Composable
+private fun StepTitle(title: String, text: String) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().semantics { heading() })
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** The one button that moves a step on; it keeps its size while it works. */
+@Composable
+private fun MainButton(text: String, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled && !busy) { if (busy) SmallSpinner() else Text(text) }
+}
+
+@Composable
+private fun PasswordField(value: String, onDone: () -> Unit, onChange: (String) -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onChange,
+        label = { Text("Password") },
+        singleLine = true,
+        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { shown = !shown }) {
+                Icon(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = if (shown) "Hide what I type" else "Show what I type")
+            }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onDone() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -61,8 +104,7 @@ fun ServerScreen(m: AppModel) {
     var url by rememberSaveable { mutableStateOf(m.store.serverUrl) }
     var allowHttp by rememberSaveable { mutableStateOf(m.store.allowHttp) }
     SignInFrame {
-        Text("Connect to MailDaemon", style = MaterialTheme.typography.headlineSmall)
-        Text("Enter the address of your MailDaemon server, as you open it in a browser.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        StepTitle("Connect to MailDaemon", "Enter the address of your server, as you open it in a browser.")
         OutlinedTextField(
             url, { url = it },
             label = { Text("Server address") },
@@ -72,21 +114,11 @@ fun ServerScreen(m: AppModel) {
             keyboardActions = KeyboardActions(onGo = { m.setServer(url, allowHttp) }),
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Allow unencrypted http")
-                Text(
-                    "Only for a server on your own network: passwords and mail would be readable by others on the way.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(allowHttp, { allowHttp = it })
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            SwitchRow("Allow unencrypted http", "Only on your own network: others on the way could read your password and mail.", allowHttp) { allowHttp = it }
         }
         ErrorText(m.error)
-        Button(onClick = { m.setServer(url, allowHttp) }, enabled = !m.busy && url.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            if (m.busy) SmallSpinner() else Text("Continue")
-        }
+        MainButton("Continue", m.busy, url.isNotBlank()) { m.setServer(url, allowHttp) }
     }
 }
 
@@ -116,8 +148,7 @@ fun LoginScreen(m: AppModel) {
     var password by rememberSaveable { mutableStateOf("") }
     val step = m.mfaStep
     SignInFrame {
-        Text(m.bootstrap.instanceName.ifBlank { "MailDaemon" }, style = MaterialTheme.typography.headlineSmall)
-        Text(m.store.serverUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        StepTitle(m.bootstrap.instanceName.ifBlank { "MailDaemon" }, m.store.serverUrl)
         if (step != null) {
             MfaForm(m, step.methods)
             return@SignInFrame
@@ -129,21 +160,9 @@ fun LoginScreen(m: AppModel) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
-            password, { password = it },
-            label = { Text("Password") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { m.login(email, password) }),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        PasswordField(password, onDone = { m.login(email, password) }) { password = it }
         ErrorText(m.error)
-        Button(
-            onClick = { m.login(email, password) },
-            enabled = !m.busy && email.isNotBlank() && password.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth(),
-        ) { if (m.busy) SmallSpinner() else Text("Sign in") }
+        MainButton("Sign in", m.busy, email.isNotBlank() && password.isNotEmpty()) { m.login(email, password) }
         if (m.bootstrap.sso) {
             OutlinedButton(
                 onClick = {
@@ -152,15 +171,15 @@ fun LoginScreen(m: AppModel) {
                     }
                 },
                 enabled = !m.busy && email.contains('@'),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Sign in with single sign-on") }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Use single sign-on") }
             Text(
-                "Single sign-on opens your organization's sign-in page and comes back here.",
-                style = MaterialTheme.typography.bodySmall,
+                "Opens your organization's sign-in page and comes back here. Enter your email first.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = { m.changeServer() }) { Text("Use another server") }
+        TextButton(onClick = { m.changeServer() }, modifier = Modifier.fillMaxWidth()) { Text("Use another server") }
     }
 }
 
@@ -190,27 +209,22 @@ private fun MfaForm(m: AppModel, methods: Map<String, Boolean>) {
         modifier = Modifier.fillMaxWidth(),
     )
     ErrorText(m.error)
-    Button(onClick = { m.loginMfa(code, recovery) }, enabled = !m.busy && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-        if (m.busy) SmallSpinner() else Text("Continue")
-    }
-    Row {
-        if (methods["totp"] == true && methods["recovery"] == true) {
-            TextButton(onClick = { recovery = !recovery; code = "" }) {
-                Text(if (recovery) "Use the authenticator app" else "Use a recovery code")
-            }
+    MainButton("Continue", m.busy, code.isNotBlank()) { m.loginMfa(code, recovery) }
+    if (methods["totp"] == true && methods["recovery"] == true) {
+        TextButton(onClick = { recovery = !recovery; code = "" }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (recovery) "Use the authenticator app" else "Use a recovery code")
         }
-        TextButton(onClick = { m.cancelMfa() }) { Text("Cancel") }
     }
+    TextButton(onClick = { m.cancelMfa() }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
 }
 
 @Composable
 fun BlockedScreen(m: AppModel, reason: String) {
     val context = LocalContext.current
     SignInFrame {
-        Text("Almost there", style = MaterialTheme.typography.headlineSmall)
-        Text(reason)
-        Button(onClick = { openCustomTab(context, m.store.serverUrl) }, modifier = Modifier.fillMaxWidth()) { Text("Open the web app") }
-        OutlinedButton(onClick = { m.retry() }, modifier = Modifier.fillMaxWidth()) { Text("I have done it") }
-        TextButton(onClick = { m.signOut() }) { Text("Sign out") }
+        StepTitle("Almost there", reason)
+        MainButton("Open the web app", busy = false, enabled = true) { openCustomTab(context, m.store.serverUrl) }
+        OutlinedButton(onClick = { m.retry() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("I have done it") }
+        TextButton(onClick = { m.signOut() }, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
     }
 }

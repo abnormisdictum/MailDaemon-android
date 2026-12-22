@@ -3,7 +3,6 @@ package io.github.abnormisdictum.maildaemon.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -16,20 +15,15 @@ import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -135,30 +129,10 @@ fun SwipeRow(msg: MessageSummary, swipe: SwipeSettings, enabled: Boolean, onActi
 
 /** Settings → Swipe actions. */
 @Composable
-fun SwipeSettingsCard(s: SwipeSettings, onChange: (SwipeSettings) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            "What swiping a message in the list does. Delete asks whether to delete in MailDaemon only or on the mail server too.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SwipeChoice("Swipe right", s.right, "swipe-right-setting") { onChange(s.copy(right = it)) }
-        SwipeChoice("Swipe left", s.left, "swipe-left-setting") { onChange(s.copy(left = it)) }
-    }
-}
-
-@Composable
-private fun SwipeChoice(label: String, value: SwipeAction, tag: String, onPick: (SwipeAction) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Box {
-            TextButton(onClick = { open = true }, modifier = Modifier.testTag(tag)) { Text(value.title) }
-            DropdownMenu(open, { open = false }) {
-                SwipeAction.entries.forEach { a ->
-                    DropdownMenuItem(text = { Text(a.title) }, onClick = { open = false; onPick(a) })
-                }
-            }
-        }
+fun SwipeSettingsGroup(s: SwipeSettings, onChange: (SwipeSettings) -> Unit) {
+    val help = "Delete asks whether to delete in MailDaemon only or on the mail server too."
+    Group {
+        ChoiceRow("Swipe right", s.right, SwipeAction.entries, { it.title }, Modifier.testTag("swipe-right-setting"), help) { onChange(s.copy(right = it)) }
+        ChoiceRow("Swipe left", s.left, SwipeAction.entries, { it.title }, Modifier.testTag("swipe-left-setting"), help) { onChange(s.copy(left = it)) }
     }
 }

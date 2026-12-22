@@ -16,7 +16,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,13 +27,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -40,21 +46,19 @@ import androidx.compose.material.icons.outlined.Attachment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.DriveFileMove
-import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.QuestionAnswer
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.ReportOff
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,7 +78,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -84,19 +86,20 @@ import io.github.abnormisdictum.maildaemon.MailDaemonApp
 import io.github.abnormisdictum.maildaemon.data.Api
 import io.github.abnormisdictum.maildaemon.data.ApiException
 import io.github.abnormisdictum.maildaemon.data.MailAction
-import io.github.abnormisdictum.maildaemon.data.sameServer
 import io.github.abnormisdictum.maildaemon.data.MessageDetail
 import io.github.abnormisdictum.maildaemon.data.Part
 import io.github.abnormisdictum.maildaemon.data.Target
 import io.github.abnormisdictum.maildaemon.data.message
+import io.github.abnormisdictum.maildaemon.data.sameServer
 import io.github.abnormisdictum.maildaemon.data.setSeen
 import io.github.abnormisdictum.maildaemon.data.spamReason
 import io.github.abnormisdictum.maildaemon.data.summarize
 import io.github.abnormisdictum.maildaemon.push.Notifications
 import io.github.abnormisdictum.maildaemon.util.Format
-import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.io.File
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class MsgAsk { Delete, Move, Tag, Importance }
 
@@ -172,9 +175,6 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
         topBar = {
             BackBar("", onBack = { m.back() }) {
                 if (d != null) {
-                    IconButton(onClick = { m.navigate(Screen.Compose(ComposeMode.Reply, d.id)) }) {
-                        Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = "Reply")
-                    }
                     IconButton(onClick = { act(MailAction(if (d.starred) "unstar" else "star")) }) {
                         if (d.starred) {
                             Icon(Icons.Filled.Star, "Remove star", tint = MailColors.star)
@@ -188,15 +188,10 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
                         DropdownMenu(menu, { menu = false }) {
                             fun pick(a: () -> Unit): () -> Unit = { menu = false; a() }
-                            DropdownMenuItem(text = { Text("Reply all") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.ReplyAll, null) },
-                                onClick = pick { m.navigate(Screen.Compose(ComposeMode.ReplyAll, d.id)) })
-                            DropdownMenuItem(text = { Text("Forward") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, null) },
-                                onClick = pick { m.navigate(Screen.Compose(ComposeMode.Forward, d.id)) })
-                            HorizontalDivider()
                             DropdownMenuItem(text = { Text("Mark as unread") }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) }, onClick = pick { act(MailAction("unseen"), leave = true) })
-                            DropdownMenuItem(text = { Text("Move…") }, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) }, onClick = pick { ask = MsgAsk.Move })
+                            DropdownMenuItem(text = { Text("Move…") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = pick { ask = MsgAsk.Move })
                             DropdownMenuItem(text = { Text("Importance…") }, leadingIcon = { Icon(Icons.Outlined.PriorityHigh, null) }, onClick = pick { ask = MsgAsk.Importance })
-                            DropdownMenuItem(text = { Text("Add tags…") }, leadingIcon = { Icon(Icons.Outlined.Label, null) }, onClick = pick { ask = MsgAsk.Tag })
+                            DropdownMenuItem(text = { Text("Add tags…") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Label, null) }, onClick = pick { ask = MsgAsk.Tag })
                             if (d.fromAddress.isNotBlank()) {
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Always spam from this sender") }, leadingIcon = { Icon(Icons.Outlined.Report, null) }, onClick = pick { mail.addSenderRule(d.fromAddress, spam = true) })
@@ -226,61 +221,61 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                 }
             }
         },
+        bottomBar = { if (d != null) ReplyBar { m.navigate(Screen.Compose(it, d.id)) } },
     ) { pad ->
         when {
             d == null && error != null -> Centered(error!!, Modifier.padding(pad))
             d == null -> Loading(Modifier.padding(pad))
             else -> {
                 val html = d.view.format == "html" && webViewAvailable(context)
-                Column(Modifier.padding(pad).fillMaxSize().let { if (html) it else it.verticalScroll(rememberScrollState()) }) {
-                    Header(d, details, onToggle = { details = !details }, onUntag = { act(MailAction("untag", tags = listOf(it))) })
-                    if (d.spam) SpamBanner(d.spamReason) { markSpam(MailAction("not_spam")) }
-                    summary?.let { s ->
-                        Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                            Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
-                                Text("Summary", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp).weight(1f))
-                                if (summarizing) SmallSpinner()
-                                IconButton(onClick = { summary = null }, enabled = !summarizing) { Icon(Icons.Filled.Close, "Close summary") }
+                BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
+                    // An HTML message scrolls by itself; what stands above it never takes more than half the screen.
+                    val top = if (html) Modifier.heightIn(max = maxHeight / 2).verticalScroll(rememberScrollState()) else Modifier
+                    Column(if (html) Modifier else Modifier.verticalScroll(rememberScrollState())) {
+                        Column(top) {
+                            Header(d, details, onToggle = { details = !details }, onUntag = { act(MailAction("untag", tags = listOf(it))) })
+                            if (d.spam) Banner(
+                                Icons.Outlined.Report, "Marked as spam", d.spamReason, "Not spam",
+                                MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer,
+                            ) { markSpam(MailAction("not_spam")) }
+                            summary?.let { s ->
+                                Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                                    Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                                        Text("Summary", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp).weight(1f))
+                                        if (summarizing) SmallSpinner()
+                                        IconButton(onClick = { summary = null }, enabled = !summarizing) { Icon(Icons.Filled.Close, "Close summary") }
+                                    }
+                                    Text(s.ifBlank { "Thinking…" }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+                                }
                             }
-                            Text(s.ifBlank { "Thinking…" }, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).let { if (html) it.heightIn(max = 220.dp).verticalScroll(rememberScrollState()) else it })
-                        }
-                    }
-                    Attachments(d.attachments, onOpen = { p ->
-                        scope.launch {
-                            try {
-                                openPart(context, m.api, p)
-                            } catch (e: ApiException) {
-                                m.notice = e.message
+                            Attachments(d.attachments, onOpen = { p ->
+                                scope.launch {
+                                    try {
+                                        openPart(context, m.api, p)
+                                    } catch (e: ApiException) {
+                                        m.notice = e.message
+                                    }
+                                }
+                            }, onSave = { p ->
+                                saving = p
+                                saveLauncher.launch(Format.safeFileName(p.filename, "attachment"))
+                            })
+                            if (html && d.view.remote > 0 && !external) {
+                                val n = d.view.remote
+                                Banner(
+                                    Icons.Outlined.Image, (if (n == 1) "1 image blocked" else "$n images blocked") + if (d.view.trackers > 0) " (${d.view.trackers} trackers)" else "", "", "Show",
+                                    MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface,
+                                ) { external = true }
                             }
                         }
-                    }, onSave = { p ->
-                        saving = p
-                        saveLauncher.launch(Format.safeFileName(p.filename, "attachment"))
-                    })
-                    if (html && d.view.remote > 0 && !external) {
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Image, null, Modifier.size(18.dp))
-                                Text(
-                                    buildString {
-                                        append(if (d.view.remote == 1) "1 remote image is blocked" else "${d.view.remote} remote images are blocked")
-                                        if (d.view.trackers > 0) append(", ${d.view.trackers} of them trackers")
-                                        append(".")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
-                                )
-                                TextButton(onClick = { external = true }) { Text("Show") }
+                        HorizontalDivider(Modifier.padding(top = 8.dp))
+                        if (html) {
+                            MailWebView(m.api, m.store.serverUrl, "/mail/messages/${d.id}/html?scroll=1" + if (external) "&external=1" else "", Modifier.weight(1f).fillMaxWidth())
+                        } else {
+                            SelectionContainer {
+                                Text(d.textBody.ifBlank { "(no text)" }, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
                             }
-                        }
-                    }
-                    HorizontalDivider()
-                    if (html && webViewAvailable(context)) {
-                        MailWebView(m.api, m.store.serverUrl, "/mail/messages/${d.id}/html?scroll=1" + if (external) "&external=1" else "", Modifier.weight(1f).fillMaxWidth())
-                    } else {
-                        SelectionContainer {
-                            Text(d.textBody.ifBlank { "(no text)" }, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -324,7 +319,7 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
 private fun Header(d: MessageDetail, details: Boolean, onToggle: () -> Unit, onUntag: (String) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            if (d.importance > 0) Text("! ", color = MailColors.important, style = MaterialTheme.typography.titleLarge)
+            if (d.importance > 0) Icon(Icons.Outlined.PriorityHigh, "Important", tint = MailColors.important, modifier = Modifier.padding(top = 2.dp))
             Text(d.subjectText, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.size(8.dp))
@@ -332,7 +327,7 @@ private fun Header(d: MessageDetail, details: Boolean, onToggle: () -> Unit, onU
             Avatar(d.sender)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(d.sender, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(d.sender, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val to = d.addresses("to").joinToString { it.name.ifBlank { it.address } }
                 Text(
                     if (details) d.fromAddress else "to ${to.ifBlank { "(no recipients)" }}",
@@ -374,17 +369,16 @@ private fun Header(d: MessageDetail, details: Boolean, onToggle: () -> Unit, onU
     }
 }
 
-/** Says why a message counts as spam, and takes the mark back. */
+/** The three ways to answer, always in reach of the thumb. */
 @Composable
-private fun SpamBanner(reason: String, onNotSpam: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Report, null)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text("This message is marked as spam.", style = MaterialTheme.typography.titleSmall)
-                Text(reason, style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onNotSpam) { Text("Not spam", color = MaterialTheme.colorScheme.onErrorContainer) }
+private fun ReplyBar(onAnswer: (ComposeMode) -> Unit) {
+    BottomActions {
+        for ((mode, label, icon) in listOf(
+            Triple(ComposeMode.Reply, "Reply", Icons.AutoMirrored.Filled.Reply),
+            Triple(ComposeMode.ReplyAll, "Reply all", Icons.AutoMirrored.Filled.ReplyAll),
+            Triple(ComposeMode.Forward, "Forward", Icons.AutoMirrored.Filled.Forward),
+        )) {
+            FilledTonalButton(onClick = { onAnswer(mode) }, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { ButtonLabel(label, icon) }
         }
     }
 }
@@ -392,7 +386,7 @@ private fun SpamBanner(reason: String, onNotSpam: () -> Unit) {
 @Composable
 private fun DetailLine(label: String, value: String) {
     Row(Modifier.padding(vertical = 1.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(64.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
         SelectionContainer { Text(value, style = MaterialTheme.typography.bodySmall) }
     }
 }
@@ -402,19 +396,16 @@ private fun Attachments(parts: List<Part>, onOpen: (Part) -> Unit, onSave: (Part
     if (parts.isEmpty()) return
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (p in parts) {
-            AssistChip(
-                onClick = { onOpen(p) },
-                label = {
-                    Column {
-                        Text(p.filename.ifBlank { p.contentType }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
-                        Text(Format.size(p.size), style = MaterialTheme.typography.labelSmall)
+            Surface(onClick = { onOpen(p) }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Attachment, null)
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp).widthIn(max = 180.dp)) {
+                        Text(p.filename.ifBlank { p.contentType }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(Format.size(p.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                },
-                leadingIcon = { Icon(Icons.Outlined.Attachment, null) },
-                trailingIcon = {
-                    Icon(Icons.Outlined.Download, contentDescription = "Save ${p.filename}", Modifier.size(20.dp).clickable { onSave(p) })
-                },
-            )
+                    IconButton(onClick = { onSave(p) }) { Icon(Icons.Outlined.Download, contentDescription = "Save ${p.filename}") }
+                }
+            }
         }
     }
 }

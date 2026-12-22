@@ -7,29 +7,35 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,37 +113,61 @@ fun AskScreen(m: AppModel, mail: MailModel, start: Screen.Ask) {
 
     Scaffold(topBar = { BackBar("Ask AI", onBack = { m.back() }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
-            LazyColumn(Modifier.weight(1f), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (turns.isEmpty()) {
-                    item {
-                        Text(
-                            "Ask about your mail, such as “What did Anna say about the invoice?” or “Tag all newsletters”. " +
-                                "Changes to your mail are proposed first and only made when you apply them.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            LazyColumn(Modifier.weight(1f), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                if (turns.isEmpty()) item { AskIntro { question = it } }
                 itemsIndexed(turns) { _, t -> TurnView(m, t) }
             }
-            Box {
-                TextButton(onClick = { scopeMenu = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Looking in: ${chosen.label}") }
-                DropdownMenu(scopeMenu, { scopeMenu = false }) {
-                    for (s in scopes) DropdownMenuItem(text = { Text(s.label) }, onClick = { chosen = s; scopeMenu = false })
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                Box {
+                    AssistChip(
+                        onClick = { scopeMenu = true },
+                        label = { Text("Looking in: ${chosen.label}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) },
+                    )
+                    DropdownMenu(scopeMenu, { scopeMenu = false }) {
+                        for (s in scopes) DropdownMenuItem(text = { Text(s.label) }, onClick = { chosen = s; scopeMenu = false })
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        question, { question = it.take(2000) },
+                        placeholder = { Text("Ask a question") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { ask() }),
+                        shape = RoundedCornerShape(28.dp),
+                        maxLines = 4,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledIconButton(onClick = { ask() }, enabled = !busy && question.isNotBlank(), modifier = Modifier.size(48.dp)) {
+                        if (busy) SmallSpinner() else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask")
+                    }
                 }
             }
-            Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    question, { question = it.take(2000) },
-                    placeholder = { Text("Ask a question") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { ask() }),
-                    maxLines = 4,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { ask() }, enabled = !busy && question.isNotBlank()) {
-                    if (busy) SmallSpinner() else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask")
-                }
+        }
+    }
+}
+
+/** What the assistant can do, with examples to start from. */
+@Composable
+private fun AskIntro(onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+        Text("Ask about your mail", style = MaterialTheme.typography.headlineSmall)
+        Text("Changes to your mail are proposed first, and made only when you apply them.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+        for (q in listOf("What needs an answer from me this week?", "Summarize today's mail", "Tag all newsletters")) {
+            Surface(onClick = { onPick(q) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Text(q, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
             }
+        }
+    }
+}
+
+/** A question, at the right as in a chat. */
+@Composable
+private fun Question(text: String) {
+    Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
+        Surface(shape = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+            Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
     }
 }
@@ -146,7 +176,7 @@ fun AskScreen(m: AppModel, mail: MailModel, start: Screen.Ask) {
 private fun TurnView(m: AppModel, t: Turn) {
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(t.question, fontWeight = FontWeight.SemiBold)
+        Question(t.question)
         when {
             t.error != null -> ErrorText(t.error)
             t.text.isEmpty() && t.answer == null -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -180,7 +210,7 @@ private fun TurnView(m: AppModel, t: Turn) {
         if (a.sources.isNotEmpty()) {
             Text("Messages used", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
             a.sources.take(10).forEachIndexed { i, s ->
-                Row(Modifier.fillMaxWidth().clickable { m.navigate(Screen.Message(s.id)) }.padding(vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { m.navigate(Screen.Message(s.id)) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "[${if (s.ref > 0) s.ref else i + 1}] ${s.fromName.ifBlank { s.fromAddress }} — ${s.subject.ifBlank { "(no subject)" }}",
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
@@ -203,7 +233,7 @@ private fun TurnView(m: AppModel, t: Turn) {
 @Composable
 private fun ProposalCard(p: Proposal, t: Turn, decide: (Boolean) -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (p.kind == "rule") "Proposed rule" else "Proposed change", style = MaterialTheme.typography.labelLarge)
             if (p.error.isNotBlank()) {
                 ErrorText(p.error)

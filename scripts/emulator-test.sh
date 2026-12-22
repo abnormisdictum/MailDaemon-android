@@ -7,6 +7,8 @@ set -u
 adb logcat -c
 out=$(adb shell am instrument -w -r io.github.abnormisdictum.maildaemon.debug.test/androidx.test.runner.AndroidJUnitRunner)
 echo "$out" | grep -vE "^INSTRUMENTATION_STATUS: (class|current|id|numtests)=|^\s+at (androidx|org\.junit|java|android|kotlin)" | head -300
+echo "--- layout ---"
+adb logcat -d -v raw -s LayoutAudit:I
 mkdir -p shots
 adb pull /sdcard/Android/data/io.github.abnormisdictum.maildaemon.debug/files/shots/. shots/ || true
 echo "$out" | grep -q "^OK (" || {

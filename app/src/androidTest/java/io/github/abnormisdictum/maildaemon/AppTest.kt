@@ -6,10 +6,17 @@ import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -35,10 +42,25 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.abnormisdictum.maildaemon.data.Condition
+import io.github.abnormisdictum.maildaemon.data.MailAction
+import io.github.abnormisdictum.maildaemon.data.Rule
 import io.github.abnormisdictum.maildaemon.push.Notifications
+import io.github.abnormisdictum.maildaemon.push.Push
+import io.github.abnormisdictum.maildaemon.ui.AppModel
+import io.github.abnormisdictum.maildaemon.ui.BlockedScreen
+import io.github.abnormisdictum.maildaemon.ui.LoginScreen
+import io.github.abnormisdictum.maildaemon.ui.MailDaemonTheme
+import io.github.abnormisdictum.maildaemon.ui.Page
+import io.github.abnormisdictum.maildaemon.ui.PushChecks
+import io.github.abnormisdictum.maildaemon.ui.Screen
+import io.github.abnormisdictum.maildaemon.ui.ServerScreen
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import mockwebserver3.Dispatcher
@@ -49,7 +71,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -61,7 +82,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AppTest {
-    @get:Rule
+    @get:org.junit.Rule
     val compose = createEmptyComposeRule()
 
     private val server = MockWebServer()
@@ -131,6 +152,14 @@ class AppTest {
                         """{"id":"m-tall","account_id":"a1","mailbox_id":"b1","subject":"Payment in progress","from_name":"Klarna",
                             "from_address":"noreply@klarna.example","date":"2026-12-07T10:00:00Z","seen":true,"view":{"format":"html"},
                             "text_body":"Payment in progress","addresses":[{"field":"to","name":"","address":"pat@x.test"}],"parts":[]}""",
+                    )
+                    path == "/mail/messages/m-spam" && request.method == "GET" -> json(
+                        """{"id":"m-spam","account_id":"a1","mailbox_id":"b1","subject":"You have won a prize that is far too good to be true, claim it today",
+                            "from_name":"Casino Royal Customer Service","from_address":"win@casino-royal-promotions.example","date":"2026-12-07T10:00:00Z",
+                            "seen":true,"importance":1,"tags":["finance","newsletter","to read"],"view":{"format":"html","remote":12,"trackers":3},"text_body":"Claim",
+                            "spam":true,"spam_by":"filter","spam_score":97,"spam_reasons":["the sender's address failed the check against forgery (DMARC)","the subject shouts"],
+                            "addresses":[{"field":"to","name":"","address":"pat@x.test"}],
+                            "parts":[{"id":"p1","path":"2","content_type":"application/pdf","disposition":"attachment","filename":"the-prize-you-have-won.pdf","content_size":120000}]}""",
                     )
                     path == "/mail/messages/m-note" && request.method == "GET" -> json(
                         """{"id":"m-note","account_id":"a1","mailbox_id":"b1","subject":"Hello","from_name":"Anna",
@@ -315,7 +344,9 @@ class AppTest {
         until("DELETE everywhere") { requests.any { it == "DELETE /mail/messages/m-note?from=server" } }
         until("removed after delete everywhere") { noteActions().isEmpty() }
 
-        // Reply opens the app on a reply with the text field ready.
+        // Reply opens the app on a reply with the text field ready. The delete
+        // before it may cancel the notification once more, so let that pass.
+        Thread.sleep(2_000)
         Notifications.post(context, note)
         until("buttons 4") { noteActions().size == 3 }
         press("Reply")
@@ -457,10 +488,153 @@ class AppTest {
         again.close()
     }
 
+    // ---- layout ----
+
+    /** Runs a shell command to its end. */
+    private fun shellWait(command: String) {
+        val out = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes() }
+    }
+
+    /**
+     * Looks at everything on the screen, also below the fold, and notes what
+     * is badly laid out: a button's label on two lines or cut off, something
+     * wider than the screen, or a touch area under 44 dp. Every text and
+     * button is logged with its place, so a layout can be read from the log.
+     */
+    private fun audit(screen: String, problems: MutableList<String>) {
+        compose.waitForIdle()
+        shot("layout-$screen")
+        val nodes = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            for (n in nodes) {
+                val up = generateSequence(n) { it.parent }.toList()
+                val d = n.layoutInfo.density.density
+                val at = n.positionInRoot
+                val words = n.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
+                    ?: n.config.getOrNull(SemanticsProperties.EditableText)?.text
+                    ?: n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
+                val press = n.config.getOrNull(SemanticsActions.OnClick) != null
+                fun problem(what: String) { problems += "$screen: $what: “${words ?: n.config.getOrNull(SemanticsProperties.TestTag)}”" }
+
+                val results = mutableListOf<TextLayoutResult>()
+                n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+                val text = results.firstOrNull()
+                if (words != null || press) {
+                    Log.i("LayoutAudit", "$screen|%.0f|%.0f|%.0f|%.0f|%s|%s|%.0f|%d".format(at.x / d, at.y / d, n.size.width / d, n.size.height / d,
+                        if (press) "press" else if (text != null) "text" else "icon", (words ?: "").take(70).replace('\n', ' '),
+                        text?.let { it.layoutInput.style.fontSize.value } ?: 0f, text?.lineCount ?: 0))
+                }
+                val button = up.any { it.config.getOrNull(SemanticsProperties.Role) == Role.Button || it.config.getOrNull(SemanticsProperties.TestTag) == "segments" }
+                if (text != null && button && text.lineCount > 1) problem("a button's label is on ${text.lineCount} lines")
+                val cut = text != null && (text.isLineEllipsized(0) || text.getLineRight(0) - text.getLineLeft(0) > n.size.width + 1)
+                if (cut && button && words?.contains(".pdf") == false) problem("a button's label is cut off")
+                if (!words.isNullOrBlank() && text != null && at.x >= 0 && (n.size.height < 2 || n.size.width < 2)) problem("squeezed to nothing")
+                val scrolls = up.any { it.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange) != null }
+                if (words != null && !scrolls && at.x + n.size.width > up.last().size.width + 1) problem("wider than the screen")
+                val whole = n.boundsInRoot.height >= n.size.height - 1 && n.boundsInRoot.width >= n.size.width - 1
+                val touch = n.touchBoundsInRoot
+                if (press && whole && (touch.height < 43.5f * d || touch.width < 43.5f * d)) problem("a touch area of %.0f by %.0f dp".format(touch.width / d, touch.height / d))
+            }
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.go(screen: Screen) = onActivity { a ->
+        val m = ViewModelProvider(a)[AppModel::class.java]
+        while (m.stack.size > 1) m.back()
+        m.navigate(screen)
+    }
+
+    /** Every screen, on a usual phone and on a small one with large text. */
+    @Test
+    fun everyScreenIsWellLaidOut() {
+        val problems = mutableListOf<String>()
+        val filled = Rule(
+            id = "r1", name = "Newsletters", conditions = listOf(Condition("from", "not_contains", "news@"), Condition("importance", "is", "1"), Condition("folder", "is", "b3")),
+            actions = listOf(MailAction("tag", tags = listOf("news")), MailAction("move"), MailAction("delete", fromServer = false)),
+        )
+        try {
+            shellWait("wm size 1080x2340")
+            for ((name, density, font) in listOf(Triple("usual", 480, "1.0"), Triple("small", 540, "1.3"))) {
+                shellWait("wm density $density")
+                shellWait("settings put system font_scale $font")
+                Thread.sleep(2_000)
+                var scenario = if (name == "usual") signIn() else signInAgain()
+                audit("$name-list", problems)
+                for ((title, screen, sign) in listOf(
+                    Triple("message", Screen.Message("m-spam"), "Not spam"),
+                    Triple("rules", Screen.Rules, "Filter new mail for spam"),
+                    Triple("spam-rule", Screen.RuleEdit(Rule(conditions = listOf(Condition()), actions = listOf(MailAction("spam")))), "Never spam"),
+                    Triple("rule", Screen.RuleEdit(filled), "Newsletters"),
+                    Triple("settings", Screen.Settings, "Swipe right"),
+                    Triple("compose", Screen.Compose(), "Subject"),
+                    Triple("ask", Screen.Ask(), "Ask about your mail"),
+                )) {
+                    scenario.go(screen)
+                    waitFor(sign)
+                    audit("$name-$title", problems)
+                }
+                scenario.onActivity { a -> ViewModelProvider(a)[AppModel::class.java].let { m -> while (m.stack.size > 1) m.back() } }
+                until("the list again") { compose.onAllNodes(hasContentDescription("Filter, sort and group")).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasContentDescription("Filter, sort and group")).performClick()
+                waitFor("Show only")
+                audit("$name-filter", problems)
+                scenario.close()
+                scenario = signInAgain()
+                compose.onNodeWithText("Starred one").performTouchInput { longClick() }
+                until("the selection bar") { compose.onAllNodes(hasContentDescription("Cancel selection")).fetchSemanticsNodes().isNotEmpty() }
+                audit("$name-selection", problems)
+                compose.onNode(hasContentDescription("Delete")).performClick()
+                waitFor("Delete here")
+                audit("$name-delete", problems)
+                compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
+
+                compose.onNode(hasContentDescription("Cancel selection")).performClick()
+                compose.onNode(hasContentDescription("Folders")).performClick()
+                Thread.sleep(800)
+                audit("$name-drawer", problems)
+
+                // Screens of states the fake server is not in.
+                fun show(title: String, sign: String, content: @Composable (AppModel) -> Unit) {
+                    scenario.onActivity { a ->
+                        val m = ViewModelProvider(a)[AppModel::class.java]
+                        a.setContent { MailDaemonTheme(m.theme) { Surface { content(m) } } }
+                    }
+                    waitFor(sign)
+                    audit("$name-$title", problems)
+                }
+                show("server", "Connect to MailDaemon") { ServerScreen(it) }
+                show("login", "Password") { LoginScreen(it) }
+                show("blocked", "Almost there") { BlockedScreen(it, "Your organization requires two-step sign-in. Set it up in the web app first.") }
+                show("push", "Registered with MailDaemon") { PushSample() }
+                scenario.close()
+            }
+        } finally {
+            problems.distinct().forEach { Log.i("LayoutAudit", "PROBLEM $it") }
+            shellWait("settings put system font_scale 1.0")
+            shellWait("wm density reset")
+            shellWait("wm size reset")
+            Thread.sleep(2_000)
+        }
+        assertTrue("Layout problems:\n" + problems.distinct().joinToString("\n"), problems.isEmpty())
+    }
+
     /** A second launch of the app, signed in by the session from the first. */
     private fun signInAgain(): ActivityScenario<MainActivity> {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         until("list") { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "count-Starred"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         return scenario
+    }
+}
+
+/** The notification checks with everything they can say, which needs a push app to happen. */
+@Composable
+private fun PushSample() {
+    val state = Push.State(
+        wanted = true, status = "Not registered.", distributor = "ntfy", distributorPackage = "io.heckel.ntfy", endpointHost = "ntfy.sh",
+        gateways = listOf("https://push.example.org"), problem = "ntfy uses ntfy.sh, but your organization uses https://push.example.org.", fix = Push.Fix.SetDistributorServer,
+    )
+    Page(PaddingValues(top = 32.dp)) {
+        PushChecks(state, allowed = true, distributors = listOf("io.heckel.ntfy"), topics = "automatic", onChoose = {}, onRetry = {}, onOpenDistributor = { true }, onNotice = {})
     }
 }

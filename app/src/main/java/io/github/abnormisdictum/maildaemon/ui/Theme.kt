@@ -64,6 +64,11 @@ private fun onColor(c: Color) = if (c.luminance() > 0.4f) Color(0xFF111111) else
 fun accentScheme(accent: Color, dark: Boolean): ColorScheme {
     val secondary = lerp(accent, Color(0xFF6B7280), 0.55f)
     val tertiary = lerp(accent, Color(0xFF8E24AA), 0.35f)
+    // Neutral surfaces with a little of the accent in them, so that groups and
+    // bars belong to the chosen colour instead of Material's default purple.
+    val ground = if (dark) Color(0xFF101114) else Color.White
+    val mixed = if (dark) lerp(accent, Color.White, 0.45f) else lerp(accent, Color(0xFF6B7280), 0.35f)
+    fun tone(amount: Float) = lerp(ground, mixed, amount)
     return if (!dark) {
         lightColorScheme(
             primary = accent, onPrimary = onColor(accent),
@@ -73,6 +78,9 @@ fun accentScheme(accent: Color, dark: Boolean): ColorScheme {
             tertiary = tertiary, onTertiary = onColor(tertiary),
             tertiaryContainer = lerp(tertiary, Color.White, 0.84f), onTertiaryContainer = lerp(tertiary, Color.Black, 0.6f),
             surfaceTint = accent,
+            background = tone(0.02f), surface = tone(0.02f), surfaceBright = tone(0.02f), surfaceDim = tone(0.14f),
+            surfaceContainerLowest = Color.White, surfaceContainerLow = tone(0.035f), surfaceContainer = tone(0.055f),
+            surfaceContainerHigh = tone(0.075f), surfaceContainerHighest = tone(0.1f), surfaceVariant = tone(0.12f),
         )
     } else {
         val primary = lerp(accent, Color.White, 0.45f)
@@ -86,6 +94,9 @@ fun accentScheme(accent: Color, dark: Boolean): ColorScheme {
             tertiary = ter, onTertiary = lerp(tertiary, Color.Black, 0.7f),
             tertiaryContainer = lerp(tertiary, Color.Black, 0.55f), onTertiaryContainer = lerp(tertiary, Color.White, 0.8f),
             surfaceTint = primary,
+            background = tone(0.03f), surface = tone(0.03f), surfaceBright = tone(0.2f), surfaceDim = tone(0.03f),
+            surfaceContainerLowest = tone(0.01f), surfaceContainerLow = tone(0.05f), surfaceContainer = tone(0.075f),
+            surfaceContainerHigh = tone(0.11f), surfaceContainerHighest = tone(0.15f), surfaceVariant = tone(0.2f),
         )
     }
 }

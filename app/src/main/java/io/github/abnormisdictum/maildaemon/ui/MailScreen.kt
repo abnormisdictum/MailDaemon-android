@@ -2,27 +2,33 @@ package io.github.abnormisdictum.maildaemon.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.LabelOff
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
@@ -30,10 +36,12 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Attachment
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.LowPriority
 import androidx.compose.material.icons.outlined.MarkEmailRead
@@ -43,19 +51,22 @@ import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.ReportOff
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,7 +77,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -79,9 +89,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,9 +101,9 @@ import androidx.compose.ui.unit.dp
 import io.github.abnormisdictum.maildaemon.data.MailAction
 import io.github.abnormisdictum.maildaemon.data.MailThread
 import io.github.abnormisdictum.maildaemon.data.MessageSummary
+import io.github.abnormisdictum.maildaemon.data.Target
 import io.github.abnormisdictum.maildaemon.data.buildThreads
 import io.github.abnormisdictum.maildaemon.data.threadRows
-import io.github.abnormisdictum.maildaemon.data.Target
 import io.github.abnormisdictum.maildaemon.util.Format
 import kotlinx.coroutines.launch
 
@@ -233,63 +245,63 @@ private fun ListBar(mail: MailModel, onMenu: () -> Unit, onSearch: () -> Unit) {
         navigationIcon = { IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, contentDescription = "Folders") } },
         actions = {
             IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, contentDescription = "Search") }
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(
-                        Icons.Outlined.FilterList,
-                        contentDescription = "Filter and sort",
-                        tint = if (mail.filter.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                FilterMenu(mail, menu) { menu = false }
+            IconButton(onClick = { menu = true }) {
+                Icon(
+                    Icons.Outlined.FilterList,
+                    contentDescription = "Filter, sort and group",
+                    tint = if (mail.filter.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+            if (menu) FilterSheet(mail) { menu = false }
         },
     )
 }
 
+private val shows = listOf<Triple<String, (Filter) -> Boolean, (Filter) -> Filter>>(
+    Triple("Unread", { it.unread }, { it.copy(unread = !it.unread) }),
+    Triple("Starred", { it.starred }, { it.copy(starred = !it.starred) }),
+    Triple("Important", { it.important }, { it.copy(important = !it.important) }),
+    Triple("With attachments", { it.attachments }, { it.copy(attachments = !it.attachments) }),
+)
+private val sorts = listOf("date" to "Date", "from" to "Sender", "subject" to "Subject", "size" to "Size")
+
+/** What the list shows, in which order, and how it is grouped. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun FilterMenu(mail: MailModel, open: Boolean, onClose: () -> Unit) {
+private fun FilterSheet(mail: MailModel, onClose: () -> Unit) {
     val f = mail.filter
-    @Composable
-    fun item(label: String, checked: Boolean, change: (Filter) -> Filter) {
-        DropdownMenuItem(
-            text = { Text(label) },
-            leadingIcon = { if (checked) Icon(Icons.Filled.Check, contentDescription = null) else Spacer(Modifier.size(24.dp)) },
-            onClick = { mail.applyFilter(change(f)) },
-        )
-    }
-    DropdownMenu(expanded = open, onDismissRequest = onClose) {
-        Text("Show only", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        item("Unread", f.unread) { it.copy(unread = !it.unread) }
-        item("Starred", f.starred) { it.copy(starred = !it.starred) }
-        item("Important", f.important) { it.copy(important = !it.important) }
-        item("With attachments", f.attachments) { it.copy(attachments = !it.attachments) }
-        HorizontalDivider()
-        Text("Sort by", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        item("Date", f.sort == "date") { it.copy(sort = "date") }
-        item("Sender", f.sort == "from") { it.copy(sort = "from") }
-        item("Subject", f.sort == "subject") { it.copy(sort = "subject") }
-        item("Size", f.sort == "size") { it.copy(sort = "size") }
-        item("Ascending", f.ascending) { it.copy(ascending = !it.ascending) }
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text("Group by starred and importance") },
-            leadingIcon = { if (mail.grouped) Icon(Icons.Filled.Check, contentDescription = null) else Spacer(Modifier.size(24.dp)) },
-            onClick = { mail.toggleGrouped() },
-        )
-        DropdownMenuItem(
-            text = { Text("Group conversations") },
-            leadingIcon = { if (mail.threaded) Icon(Icons.Filled.Check, contentDescription = null) else Spacer(Modifier.size(24.dp)) },
-            onClick = { mail.toggleThreaded() },
-        )
-        if (f.active) {
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("Clear filters") }, onClick = {
-                mail.applyFilter(f.copy(unread = false, starred = false, important = false, attachments = false))
-                onClose()
-            })
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            SheetTitle("Show only")
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((label, on, toggle) in shows) SheetChip(label, on(f)) { mail.applyFilter(toggle(f)) }
+            }
+            SheetTitle("Sort by")
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((key, label) in sorts) SheetChip(label, f.sort == key) { mail.applyFilter(f.copy(sort = key)) }
+            }
+            SwitchRow("Reverse the order", if (f.sort == "date") "Oldest first." else "", f.ascending) { mail.applyFilter(f.copy(ascending = it)) }
+            SheetTitle("Group")
+            SwitchRow("Conversations", "Messages of the same conversation become one row.", mail.threaded) { mail.toggleThreaded() }
+            SwitchRow("Starred and important first", "", mail.grouped) { mail.toggleGrouped() }
+            if (f.active) {
+                TextButton(
+                    onClick = { mail.applyFilter(f.copy(unread = false, starred = false, important = false, attachments = false)); onClose() },
+                    modifier = Modifier.align(Alignment.End).padding(horizontal = 8.dp),
+                ) { Text("Clear filters") }
+            }
         }
     }
+}
+
+@Composable
+private fun SheetTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
+}
+
+@Composable
+private fun SheetChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(selected, onClick, { Text(label) }, leadingIcon = if (selected) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -336,34 +348,36 @@ private fun SelectionBar(mail: MailModel, ask: (Ask) -> Unit) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         navigationIcon = { IconButton(onClick = { mail.clearSelection() }) { Icon(Icons.Filled.Close, contentDescription = "Cancel selection") } },
-        title = { Text(if (mail.allMatching) "All ${mail.total}" else "${mail.selected.size}") },
+        title = { Text(if (mail.allMatching) "All ${mail.total}" else "${mail.selected.size}", maxLines = 1) },
         actions = {
             if (anyUnread || mail.allMatching) {
                 IconButton(onClick = { mail.apply(mail.target(), MailAction("seen")) }) { Icon(Icons.Outlined.MarkEmailRead, contentDescription = "Mark as read") }
             } else {
                 IconButton(onClick = { mail.apply(mail.target(), MailAction("unseen")) }) { Icon(Icons.Outlined.MarkEmailUnread, contentDescription = "Mark as unread") }
             }
-            IconButton(onClick = { mail.apply(mail.target(), MailAction(if (allStarred) "unstar" else "star")) }) {
-                Icon(if (allStarred) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = if (allStarred) "Remove star" else "Star")
-            }
             SpamButton(mail.spamAction(), Modifier.testTag("spam-selection")) { mail.apply(mail.target(), it) }
-            IconButton(onClick = { ask(Ask.Move) }) { Icon(Icons.Outlined.Folder, contentDescription = "Move") }
             IconButton(onClick = { ask(Ask.Delete) }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
                 DropdownMenu(menu, { menu = false }) {
                     fun pick(a: () -> Unit): () -> Unit = { menu = false; a() }
+                    DropdownMenuItem(
+                        text = { Text(if (allStarred) "Remove star" else "Star") },
+                        leadingIcon = { Icon(if (allStarred) Icons.Filled.Star else Icons.Outlined.StarBorder, null) },
+                        onClick = pick { mail.apply(mail.target(), MailAction(if (allStarred) "unstar" else "star")) },
+                    )
+                    DropdownMenuItem(text = { Text("Move…") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = pick { ask(Ask.Move) })
                     if (mail.allMatching) DropdownMenuItem(text = { Text("Mark as unread") }, onClick = pick { mail.apply(mail.target(), MailAction("unseen")) })
                     if (mail.allMatching) DropdownMenuItem(text = { Text("Remove star") }, onClick = pick { mail.apply(mail.target(), MailAction("unstar")) })
                     DropdownMenuItem(text = { Text("Importance…") }, leadingIcon = { Icon(Icons.Outlined.PriorityHigh, null) }, onClick = pick { ask(Ask.Importance) })
                     DropdownMenuItem(text = { Text("Add tags…") }, leadingIcon = { Icon(Icons.Outlined.LocalOffer, null) }, onClick = pick { ask(Ask.Tag) })
-                    DropdownMenuItem(text = { Text("Remove a tag…") }, onClick = pick { ask(Ask.Untag) })
+                    DropdownMenuItem(text = { Text("Remove a tag…") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.LabelOff, null) }, onClick = pick { ask(Ask.Untag) })
                     HorizontalDivider()
                     if (mail.selected.size < mail.messages.size) {
-                        DropdownMenuItem(text = { Text("Select all shown") }, onClick = pick { mail.selectAllLoaded() })
+                        DropdownMenuItem(text = { Text("Select all shown") }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) }, onClick = pick { mail.selectAllLoaded() })
                     }
                     if (!mail.allMatching && mail.total > mail.selected.size) {
-                        DropdownMenuItem(text = { Text("Select all ${mail.total} matching") }, onClick = pick { mail.selectAllMatching() })
+                        DropdownMenuItem(text = { Text("Select all ${mail.total} matching") }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = pick { mail.selectAllMatching() })
                     }
                 }
             }
@@ -417,9 +431,9 @@ private fun MessageList(m: AppModel, mail: MailModel) {
     if (mail.total == 0) {
         when {
             mail.loading -> Loading()
-            mail.loadError != null -> Centered(mail.loadError!!) { TextButton(onClick = { mail.refresh(pull = true) }) { Text("Try again") } }
+            mail.loadError != null -> Centered(mail.loadError!!, icon = Icons.Outlined.CloudOff) { TextButton(onClick = { mail.refresh(pull = true) }) { Text("Try again") } }
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                item { Centered(if (mail.filter.query.isNotBlank() || mail.filter.active) "No messages match." else "No messages here.") }
+                item { Centered(if (mail.filter.query.isNotBlank() || mail.filter.active) "No messages match." else "No messages here.", icon = Icons.Outlined.Inbox) }
             }
         }
         return
@@ -524,19 +538,19 @@ fun MessageRow(
     val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else if (child) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent
     Row(
         Modifier.fillMaxWidth().background(bg).combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = if (child) 32.dp else 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-        verticalAlignment = Alignment.Top,
+            .heightIn(min = 88.dp).padding(start = if (child) 32.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(msg.sender, selected)
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             val weight = if (!unread) FontWeight.Normal else FontWeight.Bold
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (count > 1) ThreadBadge(msg.id, count, expanded, onToggleThread)
                 if (msg.spam) SpamLabel()
                 if (msg.importance > 0) Icon(Icons.Outlined.PriorityHigh, "Important", Modifier.size(16.dp), tint = MailColors.important)
                 if (msg.importance < 0) Icon(Icons.Outlined.LowPriority, "Low importance", Modifier.size(16.dp), tint = MailColors.low)
-                Text(msg.sender, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(msg.sender, style = MaterialTheme.typography.bodyLarge, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (msg.hasAttachments) Icon(Icons.Outlined.Attachment, "Has attachments", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     Format.shortDate(msg.date),
@@ -559,10 +573,10 @@ fun MessageRow(
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconButton(onClick = onStar, modifier = Modifier.size(44.dp, 32.dp)) {
+            IconButton(onClick = onStar, modifier = Modifier.size(48.dp, 44.dp)) {
                 if (msg.starred) Icon(Icons.Filled.Star, "Remove star", tint = MailColors.star) else Icon(Icons.Outlined.StarBorder, "Star", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            SpamButton(spam, Modifier.size(44.dp, 32.dp).testTag("spam-${msg.id}"), MaterialTheme.colorScheme.onSurfaceVariant, onSpam)
+            SpamButton(spam, Modifier.size(48.dp, 44.dp).testTag("spam-${msg.id}"), MaterialTheme.colorScheme.onSurfaceVariant, onSpam)
         }
     }
 }
@@ -618,23 +632,13 @@ fun Avatar(name: String, selected: Boolean = false) {
 internal fun DeleteDialog(count: Int, onDismiss: () -> Unit, onConfirm: (Boolean) -> Unit) {
     var fromServer by remember { mutableStateOf(false) }
     val what = if (count == 1) "this message" else "$count messages"
-    @Composable
-    fun choice(value: Boolean, label: String, help: String) {
-        Row(Modifier.fillMaxWidth().clickable { fromServer = value }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
-            RadioButton(fromServer == value, onClick = { fromServer = value })
-            Column(Modifier.padding(top = 12.dp)) {
-                Text(label)
-                Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete $what?") },
         text = {
             Column {
-                choice(false, "Only in MailDaemon", "Stays on the mail server and is not downloaded again.")
-                choice(true, "In MailDaemon and on the server", "Removed from its folder on the mail server for good. This cannot be undone.")
+                RadioRow("Only in MailDaemon", !fromServer, help = "Stays on the mail server and is not downloaded again.") { fromServer = false }
+                RadioRow("In MailDaemon and on the server", fromServer, help = "Removed from its folder on the mail server for good. This cannot be undone.") { fromServer = true }
             }
         },
         confirmButton = {

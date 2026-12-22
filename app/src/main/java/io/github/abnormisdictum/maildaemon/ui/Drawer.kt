@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,12 +19,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Drafts
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Inbox
@@ -33,7 +37,6 @@ import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -175,7 +180,7 @@ fun FolderDrawer(m: AppModel, mail: MailModel, close: () -> Unit) {
             } else {
                 "The folder and its ${a.box.total} messages are deleted here and on the mail server. This cannot be undone."
             },
-            "Delete",
+            "Delete", danger = true,
             onDismiss = { ask = null },
         ) {
             ask = null
@@ -213,7 +218,7 @@ private fun AccountHeader(a: MailAccount, open: Boolean, unread: Int, onToggle: 
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Account actions") }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("New folder") }, onClick = { menu = false; onNewFolder() })
+                    DropdownMenuItem(text = { Text("New folder…") }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menu = false; onNewFolder() })
                 }
             }
         }
@@ -234,10 +239,10 @@ private fun FolderRow(box: Mailbox, depth: Int, selected: Boolean, onClick: () -
     Box {
         DrawerRow(box.label, icon(box.role), depth, selected, box.unseen, onClick = onClick, onLongClick = { menu = true })
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem(text = { Text("New subfolder") }, onClick = { menu = false; onAction(FolderAsk.Create(account, box)) })
+            DropdownMenuItem(text = { Text("New subfolder…") }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menu = false; onAction(FolderAsk.Create(account, box)) })
             if (box.role.isEmpty()) {
-                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onAction(FolderAsk.Rename(box)) })
-                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onAction(FolderAsk.Delete(box)) })
+                DropdownMenuItem(text = { Text("Rename…") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; onAction(FolderAsk.Rename(box)) })
+                DropdownMenuItem(text = { Text("Delete…") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; onAction(FolderAsk.Delete(box)) })
             }
         }
     }
@@ -255,21 +260,25 @@ private fun DrawerRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(bg)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(28.dp)).background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = (16 + depth * 16).dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            .semantics { this.selected = selected }
+            .padding(start = (16 + depth * 16).dp, end = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, tint = fg)
         Spacer(Modifier.width(12.dp))
         Text(
             label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            fontWeight = if (badge > 0) FontWeight.SemiBold else FontWeight.Normal,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            fontWeight = if (badge > 0) FontWeight.Bold else FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
-        if (badge > 0) Text("$badge", style = MaterialTheme.typography.labelMedium)
+        if (badge > 0) Text("$badge", style = MaterialTheme.typography.labelLarge, color = fg, modifier = Modifier.padding(start = 12.dp))
     }
 }

@@ -10,28 +10,26 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,12 +51,11 @@ private fun markColor(m: Mark): Color = when (m) {
 
 @Composable
 private fun Check(mark: Mark, title: String, detail: String, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Icon(mark.icon, contentDescription = mark.name, tint = markColor(mark), modifier = Modifier.size(20.dp).padding(top = 2.dp))
-        Spacer(Modifier.width(10.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Icon(mark.icon, contentDescription = mark.name, tint = markColor(mark))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             actions()
         }
     }
@@ -97,8 +94,8 @@ fun PushChecks(
     val gateway = p.gateways.firstOrNull().orEmpty()
 
     if (p.problem.isNotBlank()) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Column(Modifier.padding(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
                 Text(p.problem, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (p.fix) {
@@ -126,75 +123,72 @@ fun PushChecks(
         }
     }
 
-    Check(
-        if (allowed) Mark.Ok else Mark.Warn,
-        "Permission to notify",
-        if (allowed) "MailDaemon may show notifications." else "Notifications are turned off for MailDaemon in Android's settings.",
-    ) {
-        if (!allowed) {
-            TextButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-            }) { Text("Open notification settings") }
+    Group {
+        Check(
+            if (allowed) Mark.Ok else Mark.Warn,
+            "Permission to notify",
+            if (allowed) "MailDaemon may show notifications." else "Notifications are turned off for MailDaemon in Android's settings.",
+        ) {
+            if (!allowed) {
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }) { Text("Open notification settings") }
+            }
         }
-    }
-    Check(
-        when {
-            p.distributor.isNotEmpty() -> Mark.Ok
-            distributors.isEmpty() -> Mark.Warn
+        Check(
+            when {
+                p.distributor.isNotEmpty() -> Mark.Ok
+                distributors.isEmpty() -> Mark.Warn
+                else -> Mark.Wait
+            },
+            "Distributor app",
+            when {
+                p.distributor.isNotEmpty() -> p.distributor + if (distributors.size > 1) " (one of ${distributors.size} installed)" else ""
+                distributors.isEmpty() -> "None installed. A UnifiedPush distributor such as ntfy receives notifications for MailDaemon."
+                else -> "${distributors.size} installed; none chosen yet."
+            },
+        ) {
+            if (distributors.size > 1) TextButton(onClick = onChoose) { Text(if (p.distributor.isEmpty()) "Choose" else "Change") }
+        }
+        val gatewayOk = p.endpointHost.isNotEmpty() && (p.gateways.isEmpty() || p.gateways.any { Uri.parse(it).host == p.endpointHost })
+        Check(
+            when {
+                p.endpointHost.isEmpty() -> Mark.Wait
+                gatewayOk -> Mark.Ok
+                else -> Mark.Warn
+            },
+            "Push server",
+            when {
+                p.endpointHost.isEmpty() -> "Not registered with the distributor yet." + if (gateway.isNotEmpty()) " Your organization's server is $gateway." else ""
+                gatewayOk -> "The distributor uses ${p.endpointHost}, which your organization allows."
+                else -> "The distributor uses ${p.endpointHost}, but your organization's server is $gateway."
+            },
+        ) {
+            if (!gatewayOk && gateway.isNotEmpty()) {
+                TextButton(onClick = { copy(context, gateway); onNotice("$gateway copied.") }) { Text("Copy the address") }
+            }
+        }
+        val topicMark = when (p.topicStatus) {
+            "reserved" -> Mark.Ok
+            "failed" -> Mark.Warn
+            "open", "shared", "unsupported" -> Mark.Info
             else -> Mark.Wait
-        },
-        "Distributor app",
-        when {
-            p.distributor.isNotEmpty() -> p.distributor + if (distributors.size > 1) " (one of ${distributors.size} installed)" else ""
-            distributors.isEmpty() -> "None installed. A UnifiedPush distributor such as ntfy receives notifications for MailDaemon."
-            else -> "${distributors.size} installed; none chosen yet."
-        },
-    ) {
-        if (distributors.size > 1) TextButton(onClick = onChoose) { Text(if (p.distributor.isEmpty()) "Choose" else "Change") }
-    }
-    val gatewayOk = p.endpointHost.isNotEmpty() && (p.gateways.isEmpty() || p.gateways.any { Uri.parse(it).host == p.endpointHost })
-    Check(
-        when {
-            p.endpointHost.isEmpty() -> Mark.Wait
-            gatewayOk -> Mark.Ok
-            else -> Mark.Warn
-        },
-        "Push server",
-        when {
-            p.endpointHost.isEmpty() -> "Not registered with the distributor yet." + if (gateway.isNotEmpty()) " Your organization's server is $gateway." else ""
-            gatewayOk -> "The distributor uses ${p.endpointHost}, which your organization allows."
-            else -> "The distributor uses ${p.endpointHost}, but your organization's server is $gateway."
-        },
-    ) {
-        if (!gatewayOk && gateway.isNotEmpty()) {
-            TextButton(onClick = { copy(context, gateway); onNotice("$gateway copied.") }) { Text("Copy $gateway") }
         }
-    }
-    val topicMark = when (p.topicStatus) {
-        "reserved" -> Mark.Ok
-        "failed" -> Mark.Warn
-        "open", "shared", "unsupported" -> Mark.Info
-        else -> Mark.Wait
-    }
-    Check(
-        topicMark,
-        "Topic on the push server",
-        p.topicNote.ifBlank {
-            if (topics == "automatic") "MailDaemon creates this phone's topic on the push server when the phone registers."
-            else "Checked when the phone registers."
-        },
-    )
-    Check(
-        if (p.registered) Mark.Ok else if (p.wanted) Mark.Wait else Mark.Info,
-        "Registered with MailDaemon",
-        if (p.registered) p.status else p.status.ifBlank { "Not registered." },
-    )
-    if (activity != null) {
-        OutlinedButton(onClick = { onRetry(activity) }, modifier = Modifier.padding(top = 4.dp)) { Text("Retry registration") }
-        Text(
-            "Registers this phone again with the distributor app and MailDaemon, for example after changing the distributor's server.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Check(
+            topicMark,
+            "Topic on the push server",
+            p.topicNote.ifBlank {
+                if (topics == "automatic") "MailDaemon creates this phone's topic on the push server when the phone registers."
+                else "Checked when the phone registers."
+            },
         )
+        Check(
+            if (p.registered) Mark.Ok else if (p.wanted) Mark.Wait else Mark.Info,
+            "Registered with MailDaemon",
+            if (p.registered) p.status else p.status.ifBlank { "Not registered." },
+        )
+        if (activity != null) {
+            ActionRow("Register again", "For example after changing the push app's server.", Icons.Outlined.Sync) { onRetry(activity) }
+        }
     }
 }
