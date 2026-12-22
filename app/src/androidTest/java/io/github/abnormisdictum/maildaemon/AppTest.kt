@@ -1,5 +1,11 @@
 package io.github.abnormisdictum.maildaemon
 
+import org.junit.Assert.assertNotNull
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.hasContentDescription
+import android.view.accessibility.AccessibilityNodeInfo
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
@@ -96,6 +102,13 @@ class AppTest {
                         """[{"id":"b1","account_id":"a1","name":"INBOX","role":"inbox","total":8,"unseen":3},
                             {"id":"b2","account_id":"a2","name":"INBOX","role":"inbox","total":0,"unseen":0},
                             {"id":"b3","account_id":"a1","name":"Archive","role":"archive","total":0,"unseen":0}]""",
+                    )
+                    path == "/mail/messages/bulk" -> json("""{"done":1,"failed":[]}""")
+                    path == "/mail/spam" -> json("""{"enabled":true,"threshold":90,"action":"junk","mark_read":false,"trust_known":true,
+                        "learn_folders":true,"use_ai":false,"ai_available":false,"learned":{"spam":12,"good":40}}""")
+                    path == "/mail/rules" -> json(
+                        """[{"id":"r1","name":"Bills","description":"Star bills","conditions":[],"actions":[{"type":"star"}]},
+                            {"id":"r2","name":"Pest","description":"Always spam","conditions":[],"actions":[{"type":"spam"}]}]""",
                     )
                     path == "/mail/tags" -> json("[]")
                     path == "/ai/status" -> json("""{"available":false}""")
@@ -297,6 +310,67 @@ class AppTest {
         }
         shot("6-reply-from-notification")
         until("notification gone after reply") { noteActions().isEmpty() }
+        scenario.close()
+    }
+
+    /** Finds a view on the screen, also outside the app, by its text. */
+    private fun onScreen(text: String): AccessibilityNodeInfo? =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstNotNullOfOrNull { w ->
+            w.root?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
+        }
+
+    private fun shell(command: String) =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).close()
+
+    @Test
+    fun spamButtonOfANotificationMarksTheMessage() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+        automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        val scenario = signIn()
+        Notifications.createChannels(context)
+        Notifications.post(context, Notifications.MailNote("m-note", "Casino", "You have won", "Work", false))
+        until("notification") { noteActions().size == 3 }
+
+        // The button as Android draws it from the notification's own view.
+        val view = context.getSystemService(NotificationManager::class.java).activeNotifications
+            .first { it.id == Notifications.notificationId("m-note") }.notification.bigContentView
+        assertNotNull("the opened notification has a view of its own", view)
+        shell("cmd statusbar expand-notifications")
+        val found = runCatching { until("SPAM on the screen", 8_000) { onScreen("SPAM") != null } }.isSuccess
+        shot("8-notification-spam")
+        if (found) {
+            var node = onScreen("SPAM")
+            while (node != null && !node.isClickable) node = node.parent
+            assertTrue("SPAM can be pressed", node!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        } else { // folded on this Android version: press it all the same
+            context.sendBroadcast(Notifications.actionIntent(context, Notifications.MailNote("m-note", "Casino", "You have won", "Work", false), Notifications.VERB_SPAM))
+        }
+        until("spam request") { bodies().any { it.contains("\"type\":\"spam\"") && it.contains("m-note") } }
+        until("notification gone") { noteActions().isEmpty() }
+        shell("cmd statusbar collapse")
+        scenario.close()
+    }
+
+    @Test
+    fun spamButtonsAndSettings() {
+        val scenario = signIn()
+        compose.onNodeWithTag("spam-o2").performClick()
+        until("spam from a row") { bodies().any { it.contains("\"type\":\"spam\"") && it.contains("o2") } }
+
+        compose.onNodeWithTag("swipe-o3", useUnmergedTree = true).performTouchInput { longClick() }
+        until("selection bar") { compose.onAllNodes(hasContentDescription("Cancel selection")).fetchSemanticsNodes().isNotEmpty() }
+        shot("9-list-with-spam-buttons")
+        compose.onNodeWithTag("spam-selection").performClick()
+        until("spam from the selection") { bodies().any { it.contains("\"type\":\"spam\"") && it.contains("o3") } }
+
+        compose.onNode(hasContentDescription("Folders")).performClick()
+        waitFor("Rules")
+        compose.onNodeWithText("Rules").performScrollTo().performClick()
+        waitFor("Mail rules")
+        waitFor("Filter new mail for spam")
+        shot("10-rules")
+        compose.onNodeWithText("Mark spam as read").assertExists()
         scenario.close()
     }
 

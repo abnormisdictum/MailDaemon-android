@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PriorityHigh
+import androidx.compose.material.icons.outlined.Report
+import androidx.compose.material.icons.outlined.ReportOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -50,6 +52,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.RadioButton
@@ -343,6 +346,7 @@ private fun SelectionBar(mail: MailModel, ask: (Ask) -> Unit) {
             IconButton(onClick = { mail.apply(mail.target(), MailAction(if (allStarred) "unstar" else "star")) }) {
                 Icon(if (allStarred) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = if (allStarred) "Remove star" else "Star")
             }
+            SpamButton(mail.spamAction(), Modifier.testTag("spam-selection")) { mail.apply(mail.target(), it) }
             IconButton(onClick = { ask(Ask.Move) }) { Icon(Icons.Outlined.Folder, contentDescription = "Move") }
             IconButton(onClick = { ask(Ask.Delete) }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete") }
             Box {
@@ -387,7 +391,7 @@ private fun MessageList(m: AppModel, mail: MailModel) {
             SwipeAction.Read -> mail.apply(ids, MailAction(if (msg.seen) "unseen" else "seen"))
             SwipeAction.Star -> mail.apply(ids, MailAction(if (msg.starred) "unstar" else "star"))
             SwipeAction.Archive -> moveTo("archive", "Archive")
-            SwipeAction.Junk -> moveTo("junk", "Junk")
+            SwipeAction.Junk -> mail.apply(ids, mail.spamAction(listOf(msg)))
             SwipeAction.Delete -> deleting = msg
         }
     }
@@ -440,6 +444,8 @@ private fun MessageList(m: AppModel, mail: MailModel) {
                         onClick = { if (mail.selecting) mail.toggleMany(r.selectIds) else m.navigate(Screen.Message(msg.id)) },
                         onLongClick = { mail.toggleMany(r.selectIds) },
                         onStar = { mail.apply(Target.Ids(listOf(msg.id)), MailAction(if (msg.starred) "unstar" else "star")) },
+                        spam = mail.spamAction(listOf(msg)),
+                        onSpam = { mail.apply(Target.Ids(r.selectIds), it) },
                         count = if (r.lead) r.thread.count else 0,
                         expanded = msg.id in mail.openThreads,
                         onToggleThread = { mail.toggleThread(msg.id) },
@@ -507,6 +513,8 @@ fun MessageRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onStar: () -> Unit,
+    spam: MailAction = MailAction("spam"),
+    onSpam: (MailAction) -> Unit = {},
     count: Int = 0,
     expanded: Boolean = false,
     onToggleThread: () -> Unit = {},
@@ -525,6 +533,7 @@ fun MessageRow(
             val weight = if (!unread) FontWeight.Normal else FontWeight.Bold
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (count > 1) ThreadBadge(msg.id, count, expanded, onToggleThread)
+                if (msg.spam) SpamLabel()
                 if (msg.importance > 0) Icon(Icons.Outlined.PriorityHigh, "Important", Modifier.size(16.dp), tint = MailColors.important)
                 if (msg.importance < 0) Icon(Icons.Outlined.LowPriority, "Low importance", Modifier.size(16.dp), tint = MailColors.low)
                 Text(msg.sender, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -549,10 +558,31 @@ fun MessageRow(
                 }
             }
         }
-        IconButton(onClick = onStar) {
-            if (msg.starred) Icon(Icons.Filled.Star, "Remove star", tint = MailColors.star) else Icon(Icons.Outlined.StarBorder, "Star", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(onClick = onStar, modifier = Modifier.size(44.dp, 36.dp)) {
+                if (msg.starred) Icon(Icons.Filled.Star, "Remove star", tint = MailColors.star) else Icon(Icons.Outlined.StarBorder, "Star", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SpamButton(spam, Modifier.size(44.dp, 36.dp).testTag("spam-${msg.id}"), MaterialTheme.colorScheme.onSurfaceVariant, onSpam)
         }
     }
+}
+
+/** Marks as spam, or takes the mark back, whichever [action] is. */
+@Composable
+fun SpamButton(action: MailAction, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current, onClick: (MailAction) -> Unit) {
+    IconButton(onClick = { onClick(action) }, modifier = modifier) {
+        if (action.type == "spam") Icon(Icons.Outlined.Report, "Mark as spam", tint = tint) else Icon(Icons.Outlined.ReportOff, "Not spam", tint = tint)
+    }
+}
+
+@Composable
+private fun SpamLabel() {
+    Text(
+        "Spam",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

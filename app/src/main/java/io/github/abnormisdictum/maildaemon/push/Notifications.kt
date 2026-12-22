@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -113,6 +114,7 @@ object Notifications {
     private const val EXTRA_ACCOUNT = "account"
     private const val EXTRA_IMPORTANT = "important"
     const val VERB_READ = "read"
+    const val VERB_SPAM = "spam"
     const val VERB_DELETE_HERE = "delete_here"
     const val VERB_DELETE_EVERYWHERE = "delete_everywhere"
 
@@ -128,6 +130,8 @@ object Notifications {
      * three. Delete opens a small dialog over whatever is on screen, without
      * opening the app, asking where to delete: only in MailDaemon, or on the
      * mail server too, as in the web app. The notification stays as it is.
+     * The red SPAM button is part of the opened notification itself, since
+     * Android neither shows a fourth button nor lets an app colour one.
      */
     fun post(context: Context, n: MailNote, state: State = State.Normal, quiet: Boolean = false) {
         val subject = n.subject.ifBlank { "(no subject)" }
@@ -143,12 +147,21 @@ object Notifications {
             .setOnlyAlertOnce(quiet)
         when (state) {
             State.Normal -> b.setContentText(subject)
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomBigContentView(opened(context, n, subject))
                 .addAction(openAction(context, n, R.drawable.ic_action_reply, R.string.action_reply, reply = true))
                 .addAction(broadcastAction(context, n, VERB_READ, R.drawable.ic_action_read, R.string.action_mark_read, NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ))
                 .addAction(deleteAction(context, n))
             State.Working -> b.setContentText("Working…").setProgress(0, 0, true).setAutoCancel(false)
         }
         notify(context, notificationId(n.id), b.build())
+    }
+
+    /** The opened notification: the sender, the subject and the SPAM button. */
+    private fun opened(context: Context, n: MailNote, subject: String) = RemoteViews(context.packageName, R.layout.notification_mail).apply {
+        setTextViewText(R.id.note_from, n.from.ifBlank { "New mail" })
+        setTextViewText(R.id.note_subject, subject)
+        setOnClickPendingIntent(R.id.note_spam, broadcast(context, n, VERB_SPAM))
     }
 
     /** The notification of a message that is dealt with is removed, and its group when it was the last. */
@@ -197,14 +210,18 @@ object Notifications {
         n.putInto(Intent(context, NotificationActionReceiver::class.java)).setAction("$verb:${n.id}").putExtra(EXTRA_VERB, verb)
 
     /**
-     * A button that does its work without opening the app. Each message and
+     * Does [verb] to the message without opening the app. Each message and
      * verb has an action of its own: Android treats intents that differ only
      * in their extras as one.
      */
-    private fun broadcastAction(context: Context, n: MailNote, verb: String, icon: Int, label: Int, semantic: Int, secure: Boolean = false): NotificationCompat.Action {
+    private fun broadcast(context: Context, n: MailNote, verb: String): PendingIntent {
         val i = actionIntent(context, n, verb)
-        val pi = PendingIntent.getBroadcast(context, i.action.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return NotificationCompat.Action.Builder(IconCompat.createWithResource(context, icon), context.getString(label), pi)
+        return PendingIntent.getBroadcast(context, i.action.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** A button of Android's own that does [verb]. */
+    private fun broadcastAction(context: Context, n: MailNote, verb: String, icon: Int, label: Int, semantic: Int, secure: Boolean = false): NotificationCompat.Action {
+        return NotificationCompat.Action.Builder(IconCompat.createWithResource(context, icon), context.getString(label), broadcast(context, n, verb))
             .setSemanticAction(semantic)
             .setShowsUserInterface(false)
             // Deleting needs the phone to be unlocked.

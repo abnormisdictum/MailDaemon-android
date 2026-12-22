@@ -106,6 +106,7 @@ data class MessageSummary(
     @SerialName("message_id") val messageId: String = "",
     @SerialName("in_reply_to") val inReplyTo: String = "",
     val references: String = "",
+    val spam: Boolean = false,
 ) {
     val sender: String get() = fromName.ifBlank { fromAddress.ifBlank { "(no sender)" } }
     val subjectText: String get() = subject.ifBlank { "(no subject)" }
@@ -161,6 +162,11 @@ data class MessageDetail(
     val headers: List<Header>? = null,
     val parts: List<Part>? = null,
     val view: View = View(),
+    val spam: Boolean = false,
+    /** Who decided: filter, rule, user or nobody (""). */
+    @SerialName("spam_by") val spamBy: String = "",
+    @SerialName("spam_score") val spamScore: Int? = null,
+    @SerialName("spam_reasons") val spamReasons: List<String>? = null,
     val viewable: Map<String, String>? = null,
 ) {
     val sender: String get() = fromName.ifBlank { fromAddress.ifBlank { "(no sender)" } }

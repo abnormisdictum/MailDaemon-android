@@ -9,6 +9,8 @@
     <string name="channel_status_desc">Test notifications and notices from MailDaemon</string>
     <string name="action_reply">Reply</string>
     <string name="action_mark_read">Mark as read</string>
+    <string name="action_spam">SPAM</string>
+    <string name="action_spam_long">Mark as spam</string>
     <string name="action_delete">Delete</string>
     <string name="action_delete_here">Only in MailDaemon</string>
     <string name="action_delete_everywhere">Everywhere</string>

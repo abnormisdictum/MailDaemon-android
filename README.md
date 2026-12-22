@@ -102,15 +102,24 @@ put `storeFile`, `storePassword`, `keyAlias` and `keyPassword` in
 
 ## Notification buttons
 
-Each mail notification on the Android app has **Reply**, **Mark as read** and
-**Delete**. Reply opens the app on a reply with the keyboard ready; Mark as
-read and Delete work without opening it, through the app's own session and
-only against your MailDaemon server. Android shows at most three buttons, so
-Delete first changes the notification into the question *Only in MailDaemon*
-(as the web app's Delete) or *Everywhere* (also on the mail server), with
-*Keep* to cancel. Deleting asks for the phone to be unlocked. Since Android 7
-the buttons are shown as text, not icons, and since Android 12 they appear
-when the notification is expanded.
+Each mail notification has **Reply**, **Mark as read** and **Delete**, and,
+when it is opened, a red **SPAM** button beside the subject. Reply opens the
+app on a reply with the keyboard ready; the others work without opening it,
+through the app's own session and only against your MailDaemon server. Delete
+asks in a small dialog where to delete, unless Settings says so already. SPAM
+marks the message as spam: it goes where your spam settings say, and your
+filter learns from it. Delete and SPAM need the phone to be unlocked.
+
+Android shows at most three buttons of its own, as plain text, and only when
+the notification is opened. That is why SPAM is part of the notification
+itself.
+
+## Spam
+
+Every message in the list has a spam button, as have the selection bar and an
+open message; a swipe can do it too (Settings). **Rules** has a heading *Spam*
+with the filter's settings and your spam rules. The filter itself runs on the
+server; see *Spam filter* in the MailDaemon repository.
 
 ## Development
 

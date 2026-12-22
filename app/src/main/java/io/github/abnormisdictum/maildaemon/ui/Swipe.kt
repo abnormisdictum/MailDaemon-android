@@ -46,13 +46,14 @@ enum class SwipeAction(val key: String, val title: String) {
     Read("read", "Mark as read or unread"),
     Star("star", "Star or remove the star"),
     Archive("archive", "Archive"),
-    Junk("junk", "Move to junk"),
+    Junk("junk", "Mark as spam"),
     Delete("delete", "Delete");
 
     /** The label on the coloured strip behind the message, which depends on the message. */
     fun label(m: MessageSummary): String = when (this) {
         Read -> if (m.seen) "Mark unread" else "Mark read"
         Star -> if (m.starred) "Remove star" else "Star"
+        Junk -> if (m.spam) "Not spam" else title
         else -> title
     }
 

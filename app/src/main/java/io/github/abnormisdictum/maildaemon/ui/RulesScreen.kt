@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,12 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Report
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.abnormisdictum.maildaemon.data.ApiException
@@ -54,6 +58,7 @@ import io.github.abnormisdictum.maildaemon.data.MailAction
 import io.github.abnormisdictum.maildaemon.data.Rule
 import io.github.abnormisdictum.maildaemon.data.RulePreview
 import io.github.abnormisdictum.maildaemon.data.deleteRule
+import io.github.abnormisdictum.maildaemon.data.isSpamRule
 import io.github.abnormisdictum.maildaemon.data.previewRule
 import io.github.abnormisdictum.maildaemon.data.rules
 import io.github.abnormisdictum.maildaemon.data.runRule
@@ -78,48 +83,44 @@ fun RulesScreen(m: AppModel) {
     }
     LaunchedEffect(Unit) { load() }
 
-    Scaffold(
-        topBar = { BackBar("Rules", onBack = { m.back() }) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { m.navigate(Screen.RuleEdit(Rule(conditions = listOf(Condition()), actions = listOf(MailAction("tag", tags = emptyList()))))) }) {
-                Icon(Icons.Filled.Add, contentDescription = "New rule")
+    fun toggle(r: Rule, on: Boolean) {
+        scope.launch {
+            try {
+                m.api.saveRule(r.copy(enabled = on))
+                load()
+            } catch (e: ApiException) {
+                m.notice = e.message
             }
-        },
-    ) { pad ->
+        }
+    }
+
+    fun LazyListScope.ruleRows(list: List<Rule>, empty: String) {
+        if (list.isEmpty()) item { Text(empty, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(list, key = { it.id }) { r ->
+            RuleRow(r, onOpen = { m.navigate(Screen.RuleEdit(r)) }, onToggle = { toggle(r, it) }, onRun = { running = r }, onDelete = { deleting = r })
+            HorizontalDivider()
+        }
+    }
+
+    Scaffold(topBar = { BackBar("Rules", onBack = { m.back() }) }) { pad ->
         val list = rules
         when {
             list == null && error != null -> Centered(error!!, Modifier.padding(pad))
             list == null -> Loading(Modifier.padding(pad))
-            list.isEmpty() -> Centered("Rules sort new mail as it arrives: tag it, move it, star it and more. Add one with +.", Modifier.padding(pad))
-            else -> LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-                items(list, key = { it.id }) { r ->
-                    var menu by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth().clickable { m.navigate(Screen.RuleEdit(r)) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.name, fontWeight = FontWeight.SemiBold)
-                            if (r.description.isNotBlank()) Text(r.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (r.createdBy == "ai") Text("Created by the AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                        }
-                        Switch(r.enabled, { on ->
-                            scope.launch {
-                                try {
-                                    m.api.saveRule(r.copy(enabled = on))
-                                    load()
-                                } catch (e: ApiException) {
-                                    m.notice = e.message
-                                }
-                            }
-                        })
-                        Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Rule actions") }
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem(text = { Text("Run on existing mail…") }, onClick = { menu = false; running = r })
-                                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; deleting = r })
-                            }
-                        }
+            else -> LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                item {
+                    RulesHeading("Mail rules", Icons.Outlined.Tune, "They sort new mail as it arrives: tag it, move it, star it and more.") {
+                        m.navigate(Screen.RuleEdit(Rule(conditions = listOf(Condition()), actions = listOf(MailAction("tag", tags = emptyList())))))
                     }
-                    HorizontalDivider()
                 }
+                ruleRows(list.filter { !it.isSpamRule }, "No rules yet.")
+                item {
+                    RulesHeading("Spam", Icons.Outlined.Report, "Your spam rules come before the filter: the first that matches decides.") {
+                        m.navigate(Screen.RuleEdit(Rule(conditions = listOf(Condition()), actions = listOf(MailAction("spam")))))
+                    }
+                }
+                item { SpamSettingsCard(m) }
+                ruleRows(list.filter { it.isSpamRule }, "No spam rules yet. A spam rule says which mail is always spam, or never.")
             }
         }
     }
@@ -168,6 +169,42 @@ fun RulesScreen(m: AppModel) {
     }
 }
 
+/** The heading of one kind of rules, with a button to add one. */
+@Composable
+private fun RulesHeading(title: String, icon: ImageVector, help: String, onNew: () -> Unit) {
+    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            TextButton(onClick = onNew) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Text("New rule")
+            }
+        }
+        Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun RuleRow(r: Rule, onOpen: () -> Unit, onToggle: (Boolean) -> Unit, onRun: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(r.name, fontWeight = FontWeight.SemiBold)
+            if (r.description.isNotBlank()) Text(r.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (r.createdBy == "ai") Text("Created by the AI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+        }
+        Switch(r.enabled, onToggle)
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Rule actions") }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(text = { Text("Run on existing mail…") }, onClick = { menu = false; onRun() })
+                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
+            }
+        }
+    }
+}
+
 private val fieldNames = linkedMapOf(
     "from" to "Sender", "to" to "Recipients", "subject" to "Subject", "body" to "Text", "any" to "Anywhere",
     "tag" to "Tag", "has_attachment" to "Has attachments", "starred" to "Starred", "importance" to "Importance",
@@ -211,7 +248,7 @@ fun RuleEditScreen(m: AppModel, mail: MailModel, initial: Rule) {
     fun folderLabel(id: String) = mail.mailbox(id)?.let { b -> (mail.account(b.accountId)?.name?.ifBlank { null }?.let { "$it / " } ?: "") + b.label } ?: "Choose a folder"
 
     Scaffold(topBar = {
-        BackBar(if (rule.id.isEmpty()) "New rule" else "Edit rule", onBack = { m.back() }) {
+        BackBar(if (rule.id.isNotEmpty()) "Edit rule" else if (rule.isSpamRule) "New spam rule" else "New rule", onBack = { m.back() }) {
             TextButton(enabled = !busy && rule.name.isNotBlank(), onClick = {
                 busy = true
                 scope.launch {
@@ -277,49 +314,57 @@ fun RuleEditScreen(m: AppModel, mail: MailModel, initial: Rule) {
             TextButton(onClick = { rule = rule.copy(conditions = rule.conditions + Condition()) }) { Text("Add a condition") }
 
             Text("Then", style = MaterialTheme.typography.titleSmall)
-            rule.actions.forEachIndexed { i, a ->
-                fun set(x: MailAction) { rule = rule.copy(actions = rule.actions.toMutableList().also { it[i] = x }) }
-                Card {
-                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Picker(a.type, actionNames.keys.toList(), { actionNames[it] ?: it }, Modifier.weight(1f)) { t ->
-                                set(
-                                    when (t) {
-                                        "tag", "untag" -> MailAction(t, tags = emptyList())
-                                        "importance" -> MailAction(t, importance = 1)
-                                        "delete" -> MailAction(t, fromServer = false)
-                                        else -> MailAction(t)
-                                    },
+            if (rule.isSpamRule) {
+                SingleChoiceSegmentedButtonRow {
+                    for ((i, choice) in listOf("spam" to "It is spam", "not_spam" to "It is never spam").withIndex()) {
+                        SegmentedButton(rule.actions.first().type == choice.first, { rule = rule.copy(actions = listOf(MailAction(choice.first))) }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(choice.second) }
+                    }
+                }
+            } else {
+                rule.actions.forEachIndexed { i, a ->
+                    fun set(x: MailAction) { rule = rule.copy(actions = rule.actions.toMutableList().also { it[i] = x }) }
+                    Card {
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Picker(a.type, actionNames.keys.toList(), { actionNames[it] ?: it }, Modifier.weight(1f)) { t ->
+                                    set(
+                                        when (t) {
+                                            "tag", "untag" -> MailAction(t, tags = emptyList())
+                                            "importance" -> MailAction(t, importance = 1)
+                                            "delete" -> MailAction(t, fromServer = false)
+                                            else -> MailAction(t)
+                                        },
+                                    )
+                                }
+                                IconButton(onClick = { rule = rule.copy(actions = rule.actions.filterIndexed { j, _ -> j != i }) }, enabled = rule.actions.size > 1) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Remove action")
+                                }
+                            }
+                            when (a.type) {
+                                "tag", "untag" -> OutlinedTextField(
+                                    a.tags.orEmpty().joinToString(", "),
+                                    { s -> set(a.copy(tags = s.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() })) },
+                                    label = { Text("Tags, separated by commas") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 )
-                            }
-                            IconButton(onClick = { rule = rule.copy(actions = rule.actions.filterIndexed { j, _ -> j != i }) }, enabled = rule.actions.size > 1) {
-                                Icon(Icons.Filled.Close, contentDescription = "Remove action")
-                            }
-                        }
-                        when (a.type) {
-                            "tag", "untag" -> OutlinedTextField(
-                                a.tags.orEmpty().joinToString(", "),
-                                { s -> set(a.copy(tags = s.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() })) },
-                                label = { Text("Tags, separated by commas") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            )
-                            "importance" -> Picker(a.importance ?: 0, listOf(1, 0, -1), { when (it) { 1 -> "High"; -1 -> "Low"; else -> "Normal" } }) { set(a.copy(importance = it)) }
-                            "move" -> if (accountId.isEmpty()) {
-                                Text("Choose an account above to move mail to one of its folders.", style = MaterialTheme.typography.bodySmall)
-                            } else {
-                                Picker(a.mailboxId.orEmpty(), folders.map { it.id }, { folderLabel(it) }) { set(a.copy(mailboxId = it)) }
-                            }
-                            "delete" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(a.fromServer == true, { set(a.copy(fromServer = it)) })
-                                Text("Also delete it on the mail server")
+                                "importance" -> Picker(a.importance ?: 0, listOf(1, 0, -1), { when (it) { 1 -> "High"; -1 -> "Low"; else -> "Normal" } }) { set(a.copy(importance = it)) }
+                                "move" -> if (accountId.isEmpty()) {
+                                    Text("Choose an account above to move mail to one of its folders.", style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Picker(a.mailboxId.orEmpty(), folders.map { it.id }, { folderLabel(it) }) { set(a.copy(mailboxId = it)) }
+                                }
+                                "delete" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(a.fromServer == true, { set(a.copy(fromServer = it)) })
+                                    Text("Also delete it on the mail server")
+                                }
                             }
                         }
                     }
                 }
-            }
-            TextButton(onClick = { rule = rule.copy(actions = rule.actions + MailAction("star")) }) { Text("Add an action") }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(rule.stop, { rule = rule.copy(stop = it) })
-                Text("Stop here: later rules do not see matching mail")
+                TextButton(onClick = { rule = rule.copy(actions = rule.actions + MailAction("star")) }) { Text("Add an action") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(rule.stop, { rule = rule.copy(stop = it) })
+                    Text("Stop here: later rules do not see matching mail")
+                }
             }
             ErrorText(error)
             OutlinedButton(enabled = !busy, onClick = {

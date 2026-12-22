@@ -1,11 +1,13 @@
 package io.github.abnormisdictum.maildaemon.push
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import io.github.abnormisdictum.maildaemon.MailDaemonApp
 import io.github.abnormisdictum.maildaemon.data.ApiException
 import io.github.abnormisdictum.maildaemon.data.deleteMessage
+import io.github.abnormisdictum.maildaemon.data.markSpam
 import io.github.abnormisdictum.maildaemon.data.setSeen
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
@@ -14,44 +16,44 @@ import java.io.IOException
 
 /**
  * The buttons of a mail notification that work without opening the app: mark
- * as read, and delete in MailDaemon or on the mail server too. They use the
- * app's own session and talk only to the MailDaemon server.
+ * as read, mark as spam, and delete in MailDaemon or on the mail server too.
+ * They use the app's own session and talk only to the MailDaemon server.
  */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val verb = intent.getStringExtra(Notifications.EXTRA_VERB) ?: return
         val note = Notifications.MailNote.from(intent) ?: return
-        val app = MailDaemonApp.from(context)
-        when (verb) {
-            Notifications.VERB_READ, Notifications.VERB_DELETE_HERE, Notifications.VERB_DELETE_EVERYWHERE -> {
-                val pending = goAsync()
-                app.scope.launch {
-                    try {
-                        perform(context, verb, note)
-                    } finally {
-                        pending.finish()
-                    }
-                }
+        val what = failures[verb] ?: return
+        // Android guards its own buttons; SPAM, which may delete, is guarded here.
+        if (verb == Notifications.VERB_SPAM && context.getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+            Notifications.status(context, "Could not $what", "Unlock the phone first.")
+            return
+        }
+        val pending = goAsync()
+        MailDaemonApp.from(context).scope.launch {
+            try {
+                perform(context, verb, note, what)
+            } finally {
+                pending.finish()
             }
         }
     }
 
-    private suspend fun perform(context: Context, verb: String, note: Notifications.MailNote) {
+    private suspend fun perform(context: Context, verb: String, note: Notifications.MailNote, what: String) {
         val app = MailDaemonApp.from(context)
-        val deleting = verb != Notifications.VERB_READ
-        if (deleting) Notifications.post(context, note, Notifications.State.Working, quiet = true)
+        val removes = verb != Notifications.VERB_READ
+        if (removes) Notifications.post(context, note, Notifications.State.Working, quiet = true)
         try {
             // A broadcast has a few seconds before Android gives up on it.
             withTimeout(TIMEOUT_MS) {
                 when (verb) {
                     Notifications.VERB_READ -> app.api.setSeen(note.id, true)
-                    Notifications.VERB_DELETE_HERE -> app.api.deleteMessage(note.id, fromServer = false)
-                    else -> app.api.deleteMessage(note.id, fromServer = true)
+                    Notifications.VERB_SPAM -> app.api.markSpam(note.id)
+                    else -> app.api.deleteMessage(note.id, fromServer = verb == Notifications.VERB_DELETE_EVERYWHERE)
                 }
             }
         } catch (e: Exception) {
-            if (deleting) Notifications.post(context, note, quiet = true) // the buttons come back
-            val what = if (deleting) "delete the message" else "mark the message as read"
+            if (removes) Notifications.post(context, note, quiet = true) // the buttons come back
             Notifications.status(context, "Could not $what", reason(e))
             return
         }
@@ -70,5 +72,13 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     private companion object {
         const val TIMEOUT_MS = 8_000L
+
+        /** What each button does, for the message when it fails. */
+        val failures = mapOf(
+            Notifications.VERB_READ to "mark the message as read",
+            Notifications.VERB_SPAM to "mark the message as spam",
+            Notifications.VERB_DELETE_HERE to "delete the message",
+            Notifications.VERB_DELETE_EVERYWHERE to "delete the message",
+        )
     }
 }

@@ -47,6 +47,8 @@ import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Report
+import androidx.compose.material.icons.outlined.ReportOff
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -88,6 +90,7 @@ import io.github.abnormisdictum.maildaemon.data.Part
 import io.github.abnormisdictum.maildaemon.data.Target
 import io.github.abnormisdictum.maildaemon.data.message
 import io.github.abnormisdictum.maildaemon.data.setSeen
+import io.github.abnormisdictum.maildaemon.data.spamReason
 import io.github.abnormisdictum.maildaemon.data.summarize
 import io.github.abnormisdictum.maildaemon.push.Notifications
 import io.github.abnormisdictum.maildaemon.util.Format
@@ -160,6 +163,11 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
     }
 
     val d = msg
+    /** Marks the message as spam, or takes the mark back, and leaves it: it moves. */
+    fun markSpam(a: MailAction) {
+        mail.removed(id)
+        act(a, leave = true)
+    }
     Scaffold(
         topBar = {
             BackBar("", onBack = { m.back() }) {
@@ -174,6 +182,7 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                             Icon(Icons.Outlined.StarBorder, "Star")
                         }
                     }
+                    SpamButton(MailAction(if (d.spam || mail.isJunk(d.mailboxId)) "not_spam" else "spam"), onClick = ::markSpam)
                     IconButton(onClick = { ask = MsgAsk.Delete }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
@@ -188,6 +197,11 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                             DropdownMenuItem(text = { Text("Move…") }, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) }, onClick = pick { ask = MsgAsk.Move })
                             DropdownMenuItem(text = { Text("Importance…") }, leadingIcon = { Icon(Icons.Outlined.PriorityHigh, null) }, onClick = pick { ask = MsgAsk.Importance })
                             DropdownMenuItem(text = { Text("Add tags…") }, leadingIcon = { Icon(Icons.Outlined.Label, null) }, onClick = pick { ask = MsgAsk.Tag })
+                            if (d.fromAddress.isNotBlank()) {
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("Always spam from this sender") }, leadingIcon = { Icon(Icons.Outlined.Report, null) }, onClick = pick { mail.addSenderRule(d.fromAddress, spam = true) })
+                                DropdownMenuItem(text = { Text("Never spam from this sender") }, leadingIcon = { Icon(Icons.Outlined.ReportOff, null) }, onClick = pick { mail.addSenderRule(d.fromAddress, spam = false) })
+                            }
                             if (m.ai.available) {
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Summarize") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) }, onClick = pick {
@@ -220,6 +234,7 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String) {
                 val html = d.view.format == "html" && webViewAvailable(context)
                 Column(Modifier.padding(pad).fillMaxSize().let { if (html) it else it.verticalScroll(rememberScrollState()) }) {
                     Header(d, details, onToggle = { details = !details }, onUntag = { act(MailAction("untag", tags = listOf(it))) })
+                    if (d.spam) SpamBanner(d.spamReason) { markSpam(MailAction("not_spam")) }
                     summary?.let { s ->
                         Card(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                             Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -355,6 +370,21 @@ private fun Header(d: MessageDetail, details: Boolean, onToggle: () -> Unit, onU
                     )
                 }
             }
+        }
+    }
+}
+
+/** Says why a message counts as spam, and takes the mark back. */
+@Composable
+private fun SpamBanner(reason: String, onNotSpam: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Report, null)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("This message is marked as spam.", style = MaterialTheme.typography.titleSmall)
+                Text(reason, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onNotSpam) { Text("Not spam", color = MaterialTheme.colorScheme.onErrorContainer) }
         }
     }
 }

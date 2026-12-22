@@ -22,6 +22,8 @@ import io.github.abnormisdictum.maildaemon.data.messages
 import io.github.abnormisdictum.maildaemon.data.renameFolder
 import io.github.abnormisdictum.maildaemon.data.syncAccount
 import io.github.abnormisdictum.maildaemon.data.tags
+import io.github.abnormisdictum.maildaemon.data.saveRule
+import io.github.abnormisdictum.maildaemon.data.senderSpamRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -347,6 +349,29 @@ class MailModel(
         store.collapsedGroups = collapsed.map { it.name }.toSet()
     }
 
+    // ---- spam ----
+
+    fun isSpam(m: MessageSummary): Boolean = m.spam || isJunk(m.mailboxId)
+    fun isJunk(mailboxId: String): Boolean = mailbox(mailboxId)?.role == "junk"
+
+    /** What the spam button does to messages: mark them, or take the mark back when all are spam. */
+    fun spamAction(list: List<MessageSummary>) = MailAction(if (list.isNotEmpty() && list.all { isSpam(it) }) "not_spam" else "spam")
+
+    /** The same for the selection. */
+    fun spamAction() = if (allMatching) MailAction(if (isJunk(mailboxId)) "not_spam" else "spam") else spamAction(messages.filter { it.id in selected })
+
+    /** Saves a rule that mail from an address is always spam, or never. */
+    fun addSenderRule(address: String, spam: Boolean) {
+        scope.launch {
+            try {
+                api.saveRule(senderSpamRule(address, spam))
+                tell("Spam rule added. You find it under Rules.")
+            } catch (e: ApiException) {
+                tell(e.message)
+            }
+        }
+    }
+
     // ---- changes ----
 
     /**
@@ -361,13 +386,17 @@ class MailModel(
                     tell("${r.done} changed; ${r.failed.size} could not be: ${r.failed.first().reason}")
                 } else if (target.size > 1) {
                     tell("${r.done} changed.")
+                } else if (action.type == "spam") {
+                    tell("Marked as spam. The filter learns from it.")
+                } else if (action.type == "not_spam") {
+                    tell("Marked as not spam.")
                 }
                 val ids = (target as? Target.Ids)?.ids?.toSet()
                 cache.clear()
                 clearSelection()
                 when {
                     ids == null -> refresh()
-                    action.type in setOf("move", "delete") -> {
+                    action.type in setOf("move", "delete", "spam", "not_spam") -> {
                         ids.forEach { removeLocal(it) }
                         refresh()
                     }
