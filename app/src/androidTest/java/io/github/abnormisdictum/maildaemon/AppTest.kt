@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -163,7 +165,10 @@ class AppTest {
      * screen held and which requests the fake server saw. */
     private fun until(step: String, ms: Long = 15_000, cond: () -> Boolean) {
         try {
-            compose.waitUntil(ms, cond)
+            compose.waitUntil(ms) {
+                // Between two activities there is no Compose content for a moment.
+                try { cond() } catch (e: IllegalStateException) { false }
+            }
         } catch (e: Throwable) {
             shot("fail-$step")
             val screen = runCatching {
@@ -369,7 +374,7 @@ class AppTest {
     fun spamButtonsAndSettings() {
         val scenario = signIn()
         reveal("spam-o2")
-        compose.onNodeWithTag("spam-o2").performClick()
+        compose.onNodeWithTag("spam-o2").performSemanticsAction(SemanticsActions.OnClick) // a tap could hit the Write button above it
         until("spam from a row") { bodies().any { it.contains("\"type\":\"spam\"") && it.contains("o2") } }
 
         reveal("swipe-o3")
