@@ -334,6 +334,16 @@ class AppTest {
             w.root?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
         }
 
+    /** Pulls the shade down and opens the notification with this text: Android does not always open the first by itself. */
+    private fun openNotification(text: String) {
+        shell("cmd statusbar expand-notifications")
+        Thread.sleep(1_000)
+        var node = onScreen(text)
+        while (node != null && node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_EXPAND }) node = node.parent
+        node?.performAction(AccessibilityNodeInfo.ACTION_EXPAND)
+        Thread.sleep(500)
+    }
+
     private fun shell(command: String) =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).close()
 
@@ -344,14 +354,16 @@ class AppTest {
         automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         val scenario = signIn()
         Notifications.createChannels(context)
+        context.getSystemService(NotificationManager::class.java).cancelAll() // nothing of other tests above it
         Notifications.post(context, Notifications.MailNote("m-note", "Casino", "You have won", "Work", false))
         until("notification") { noteActions().size == 3 }
 
         shell("cmd statusbar expand-notifications")
         var button: AccessibilityNodeInfo? = null
         try {
-            until("SPAM on the screen") {
+            until("SPAM on the screen", 30_000) {
                 button = onScreen("Mark as spam")
+                if (button == null) openNotification("You have won")
                 button != null
             }
         } finally {
