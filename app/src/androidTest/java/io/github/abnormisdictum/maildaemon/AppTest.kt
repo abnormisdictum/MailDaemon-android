@@ -334,6 +334,20 @@ class AppTest {
             w.root?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
         }
 
+    /** Every text and button on the screen, by window, also outside the app. */
+    private fun screenDump(): String = buildString {
+        fun add(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null) return
+            val words = listOfNotNull(n.text, n.contentDescription).joinToString(" / ")
+            if (words.isNotBlank()) append("  ".repeat(minOf(depth, 8))).append(words.take(80)).append(if (n.isClickable) " [button]" else "").append('\n')
+            for (i in 0 until n.childCount) add(n.getChild(i), depth + 1)
+        }
+        for (w in InstrumentationRegistry.getInstrumentation().uiAutomation.windows) {
+            append("window ${w.type} ${w.title}\n")
+            add(w.root, 1)
+        }
+    }
+
     /** Pulls the shade down and opens the notification with this text: Android does not always open the first by itself. */
     private fun openNotification(text: String) {
         shell("cmd statusbar expand-notifications")
@@ -366,6 +380,8 @@ class AppTest {
                 if (button == null) openNotification("You have won")
                 button != null
             }
+        } catch (e: AssertionError) {
+            throw AssertionError("SPAM is not on the screen, which shows:\n${screenDump()}", e)
         } finally {
             shot("8-notification-spam")
         }
