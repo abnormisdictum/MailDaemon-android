@@ -328,11 +328,15 @@ class AppTest {
         scenario.close()
     }
 
-    /** Finds a view on the screen, also outside the app, by its text. */
-    private fun onScreen(text: String): AccessibilityNodeInfo? =
-        InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstNotNullOfOrNull { w ->
-            w.root?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
+    /** Finds a view on the screen, also outside the app, by its text or description. */
+    private fun onScreen(text: String): AccessibilityNodeInfo? {
+        fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? = when {
+            n == null -> null
+            n.text?.toString() == text || n.contentDescription?.toString() == text -> n
+            else -> (0 until n.childCount).firstNotNullOfOrNull { find(n.getChild(it)) }
         }
+        return InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstNotNullOfOrNull { find(it.root) }
+    }
 
     /** Every text and button on the screen, by window, also outside the app. */
     private fun screenDump(): String = buildString {
