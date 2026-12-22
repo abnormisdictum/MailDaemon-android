@@ -424,7 +424,7 @@ private fun MessageList(m: AppModel, mail: MailModel) {
         }
         return
     }
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize().testTag("message-list")) {
         for (gl in lists) {
             if (grouped && gl.total == 0) continue
             val g = gl.group
@@ -559,10 +559,10 @@ fun MessageRow(
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconButton(onClick = onStar, modifier = Modifier.size(44.dp, 36.dp)) {
+            IconButton(onClick = onStar, modifier = Modifier.size(44.dp, 32.dp)) {
                 if (msg.starred) Icon(Icons.Filled.Star, "Remove star", tint = MailColors.star) else Icon(Icons.Outlined.StarBorder, "Star", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            SpamButton(spam, Modifier.size(44.dp, 36.dp).testTag("spam-${msg.id}"), MaterialTheme.colorScheme.onSurfaceVariant, onSpam)
+            SpamButton(spam, Modifier.size(44.dp, 32.dp).testTag("spam-${msg.id}"), MaterialTheme.colorScheme.onSurfaceVariant, onSpam)
         }
     }
 }

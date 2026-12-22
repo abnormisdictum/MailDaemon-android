@@ -1,38 +1,44 @@
 package io.github.abnormisdictum.maildaemon
 
-import org.junit.Assert.assertNotNull
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.hasContentDescription
-import android.view.accessibility.AccessibilityNodeInfo
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Notification
+import android.app.NotificationManager
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import android.app.Notification
-import android.app.NotificationManager
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
-import io.github.abnormisdictum.maildaemon.push.Notifications
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.abnormisdictum.maildaemon.push.Notifications
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -44,8 +50,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The app against a fake MailDaemon server on the phone itself: the list's
@@ -177,6 +181,11 @@ class AppTest {
     private fun text(node: SemanticsNodeInteraction): String =
         node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }.orEmpty()
 
+    /** Scrolls the list until a message is on the screen, however small that is. */
+    private fun reveal(tag: String) {
+        compose.onNodeWithTag("message-list").performScrollToNode(hasAnyDescendant(hasTestTag(tag)) or hasTestTag(tag))
+    }
+
     private fun listRequests() = requests.count { it.startsWith("GET /mail/messages?") }
 
     private fun signIn(): ActivityScenario<MainActivity> {
@@ -299,6 +308,7 @@ class AppTest {
         compose.onNodeWithText("In MailDaemon and on the server").performClick()
         compose.onNode(hasText("Delete everywhere") and hasClickAction()).performClick()
         until("DELETE everywhere") { requests.any { it == "DELETE /mail/messages/m-note?from=server" } }
+        until("removed after delete everywhere") { noteActions().isEmpty() }
 
         // Reply opens the app on a reply with the text field ready.
         Notifications.post(context, note)
@@ -332,20 +342,23 @@ class AppTest {
         Notifications.post(context, Notifications.MailNote("m-note", "Casino", "You have won", "Work", false))
         until("notification") { noteActions().size == 3 }
 
-        // The button as Android draws it from the notification's own view.
-        val view = context.getSystemService(NotificationManager::class.java).activeNotifications
-            .first { it.id == Notifications.notificationId("m-note") }.notification.bigContentView
-        assertNotNull("the opened notification has a view of its own", view)
         shell("cmd statusbar expand-notifications")
-        val found = runCatching { until("SPAM on the screen", 8_000) { onScreen("SPAM") != null } }.isSuccess
-        shot("8-notification-spam")
-        if (found) {
-            var node = onScreen("SPAM")
-            while (node != null && !node.isClickable) node = node.parent
-            assertTrue("SPAM can be pressed", node!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        } else { // folded on this Android version: press it all the same
-            context.sendBroadcast(Notifications.actionIntent(context, Notifications.MailNote("m-note", "Casino", "You have won", "Work", false), Notifications.VERB_SPAM))
+        var button: AccessibilityNodeInfo? = null
+        try {
+            until("SPAM on the screen") {
+                button = onScreen("Mark as spam")
+                button != null
+            }
+        } finally {
+            shot("8-notification-spam")
         }
+        // It is red: look just inside its left edge, beside the text.
+        Thread.sleep(1_000) // the panel slides in
+        val at = Rect().also { onScreen("Mark as spam")!!.getBoundsInScreen(it) }
+        val density = context.resources.displayMetrics.density
+        val color = automation.takeScreenshot().getPixel(at.left + (8 * density).toInt(), at.centerY())
+        assertTrue("SPAM is red, not #%08x".format(color), Color.red(color) > 150 && Color.green(color) < 90 && Color.blue(color) < 90)
+        assertTrue("SPAM can be pressed", onScreen("Mark as spam")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         until("spam request") { bodies().any { it.contains("\"type\":\"spam\"") && it.contains("m-note") } }
         until("notification gone") { noteActions().isEmpty() }
         shell("cmd statusbar collapse")
@@ -355,9 +368,11 @@ class AppTest {
     @Test
     fun spamButtonsAndSettings() {
         val scenario = signIn()
+        reveal("spam-o2")
         compose.onNodeWithTag("spam-o2").performClick()
         until("spam from a row") { bodies().any { it.contains("\"type\":\"spam\"") && it.contains("o2") } }
 
+        reveal("swipe-o3")
         compose.onNodeWithTag("swipe-o3", useUnmergedTree = true).performTouchInput { longClick() }
         until("selection bar") { compose.onAllNodes(hasContentDescription("Cancel selection")).fetchSemanticsNodes().isNotEmpty() }
         shot("9-list-with-spam-buttons")
@@ -380,8 +395,10 @@ class AppTest {
     fun swipeActionsDoWhatSettingsSay() {
         // Defaults: right marks as read, left archives.
         val scenario = signIn()
+        reveal("swipe-o2")
         compose.onNodeWithTag("swipe-o2", useUnmergedTree = true).performTouchInput { swipeLeft() }
         until("archive request") { bodies().any { it.contains("\"type\":\"move\"") && it.contains("\"mailbox_id\":\"b3\"") && it.contains("o2") } }
+        reveal("swipe-o3")
         compose.onNodeWithTag("swipe-o3", useUnmergedTree = true).performTouchInput { swipeRight() }
         until("read request") { bodies().any { it.contains("\"type\":\"seen\"") && it.contains("o3") } }
         shot("7-after-swipes")
@@ -391,8 +408,10 @@ class AppTest {
         requests.clear()
         context.getSharedPreferences("maildaemon", 0).edit().putString("swipe_right", "star").putString("swipe_left", "delete").commit()
         val again = signInAgain()
+        reveal("swipe-o2")
         compose.onNodeWithTag("swipe-o2", useUnmergedTree = true).performTouchInput { swipeRight() }
         until("star request") { bodies().any { it.contains("\"type\":\"star\"") && it.contains("o2") } }
+        reveal("swipe-o3")
         compose.onNodeWithTag("swipe-o3", useUnmergedTree = true).performTouchInput { swipeLeft() }
         waitFor("Delete this message?")
         assertTrue("nothing is deleted before the user chooses", bodies().none { it.contains("\"type\":\"delete\"") })
