@@ -1,11 +1,10 @@
 package io.github.abnormisdictum.maildaemon.ui
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -43,7 +42,7 @@ fun windowSize(): DpSize {
 /** The fold of a half-open or two-screen device, when it runs from top to bottom. */
 @Composable
 fun rememberHinge(): Hinge? {
-    val activity = LocalContext.current as? Activity ?: return null
+    val activity = LocalActivity.current ?: return null
     val folds = remember(activity) {
         WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).map { info ->
             info.displayFeatures.filterIsInstance<FoldingFeature>()

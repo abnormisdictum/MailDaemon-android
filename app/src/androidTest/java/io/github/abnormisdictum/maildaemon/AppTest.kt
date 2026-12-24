@@ -300,11 +300,13 @@ class AppTest {
         assertTrue("the end of the message must be reachable", atEnd)
     }
 
-    private fun noteActions(): List<Notification.Action> {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        val n = nm.activeNotifications.firstOrNull { it.id == Notifications.notificationId("m-note") } ?: return emptyList()
-        return n.notification.actions?.toList().orEmpty()
-    }
+    private fun notification(): Notification? = context.getSystemService(NotificationManager::class.java)
+        .activeNotifications.firstOrNull { it.id == Notifications.notificationId("m-note") }?.notification
+
+    private fun noteActions(): List<Notification.Action> = notification()?.actions?.toList().orEmpty()
+
+    /** Gone, not only without buttons: it has none either while a delete is under way. */
+    private fun isRemoved() = notification() == null
 
     private fun press(title: String) {
         val a = noteActions().firstOrNull { it.title.toString() == title } ?: error("no button $title in ${noteActions().map { it.title }}")
@@ -324,7 +326,7 @@ class AppTest {
         // Mark as read patches the message and leaves the notification (it is cancelled when done).
         press("Mark as read")
         until("PATCH sent") { requests.any { it.startsWith("PATCH /mail/messages/m-note") } }
-        until("notification removed after read") { noteActions().isEmpty() }
+        until("notification removed after read") { isRemoved() }
 
         // Delete asks in a dialog, not in a second notification; cancelling changes nothing.
         Notifications.post(context, note)
@@ -339,7 +341,7 @@ class AppTest {
         waitFor("Delete this message?")
         compose.onNode(hasText("Delete here") and hasClickAction()).performClick()
         until("DELETE here") { requests.any { it == "DELETE /mail/messages/m-note?from=maildaemon" } }
-        until("removed after delete") { noteActions().isEmpty() }
+        until("removed after delete") { isRemoved() }
 
         Notifications.post(context, note)
         until("buttons 3") { noteActions().size == 3 }
@@ -348,11 +350,9 @@ class AppTest {
         compose.onNodeWithText("In MailDaemon and on the server").performClick()
         compose.onNode(hasText("Delete everywhere") and hasClickAction()).performClick()
         until("DELETE everywhere") { requests.any { it == "DELETE /mail/messages/m-note?from=server" } }
-        until("removed after delete everywhere") { noteActions().isEmpty() }
+        until("removed after delete everywhere") { isRemoved() }
 
-        // Reply opens the app on a reply with the text field ready. The delete
-        // before it may cancel the notification once more, so let that pass.
-        Thread.sleep(2_000)
+        // Reply opens the app on a reply with the text field ready.
         Notifications.post(context, note)
         until("buttons 4") { noteActions().size == 3 }
         press("Reply")
@@ -361,7 +361,7 @@ class AppTest {
             compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().isNotEmpty()
         }
         shot("6-reply-from-notification")
-        until("notification gone after reply") { noteActions().isEmpty() }
+        until("notification gone after reply") { isRemoved() }
         scenario.close()
     }
 
@@ -434,7 +434,7 @@ class AppTest {
         assertTrue("SPAM is red, not #%08x".format(color), Color.red(color) > 150 && Color.green(color) < 90 && Color.blue(color) < 90)
         assertTrue("SPAM can be pressed", onScreen("Mark as spam")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         until("spam request") { bodies().any { it.contains("\"type\":\"spam\"") && it.contains("m-note") } }
-        until("notification gone") { noteActions().isEmpty() }
+        until("notification gone") { isRemoved() }
         shell("cmd statusbar collapse")
         scenario.close()
     }
