@@ -32,7 +32,10 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object Mail : Screen
     data class Message(val id: String) : Screen
-    data class Compose(val mode: ComposeMode = ComposeMode.New, val messageId: String = "") : Screen
+    data class Compose(val mode: ComposeMode = ComposeMode.New, val messageId: String = "") : Screen {
+        /** What is being written stays with the screen's place in the app, also when Android makes the activity anew. */
+        val writing = Writing()
+    }
     data class Ask(val accountId: String = "", val mailboxId: String = "", val messageId: String = "") : Screen
     data object Rules : Screen
     data class RuleEdit(val rule: Rule) : Screen

@@ -181,7 +181,7 @@ private fun Main(m: AppModel) {
 private fun ShowScreen(m: AppModel, mail: MailModel, s: Screen) {
     when (s) {
         Screen.Mail, is Screen.Message -> {} // shown by Main, side by side where there is room
-        is Screen.Compose -> ComposeScreen(m, mail, s.mode, s.messageId)
+        is Screen.Compose -> ComposeScreen(m, mail, s.mode, s.messageId, s.writing)
         is Screen.Ask -> AskScreen(m, mail, s)
         Screen.Rules -> RulesScreen(m)
         is Screen.RuleEdit -> RuleEditScreen(m, mail, s.rule)
