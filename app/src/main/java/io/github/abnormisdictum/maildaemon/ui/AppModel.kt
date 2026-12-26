@@ -60,6 +60,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val store = app.store
     val api = app.api
     val push = app.push
+    val doorSwitches = app.doorSwitches
 
     var phase by mutableStateOf<Phase>(Phase.Loading)
         private set
@@ -223,7 +224,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 store.serverUrl = old
                 throw e
             }
-            if (old != url) store.signOut()
+            if (old != url) {
+                store.signOut()
+                app.doorSwitches.allOff()
+            }
             if (bootstrap.setupRequired) {
                 store.serverUrl = old
                 throw ApiException(io.github.abnormisdictum.maildaemon.data.Problem(detail = "This server is not set up yet. Open it in a browser first."))
@@ -294,6 +298,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signOut() {
+        app.doorSwitches.allOff()
         viewModelScope.launch {
             push.forget()
             try {

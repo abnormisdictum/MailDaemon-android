@@ -8,6 +8,11 @@
     <!-- Also for Chromebooks and tablets used with a mouse and keyboard only. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- To check that the app at the door is LocalAI Launcher (see door/CallerCheck). -->
+    <queries>
+        <package android:name="app.locallauncher" />
+    </queries>
+
     <application
         android:name=".MailDaemonApp"
         android:allowBackup="false"
@@ -70,6 +75,16 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/Theme.MailDaemon.Dialog" />
+
+        <!-- The door for LocalAI Launcher. Disabled until the user turns a
+             switch on in Settings; it checks the caller's signing key itself,
+             as the launcher is signed with another key than this app. -->
+        <provider
+            android:name=".door.LauncherDoor"
+            android:authorities="${applicationId}.launcher"
+            android:enabled="false"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <!-- Opens downloaded attachments in other apps, read-only. -->
         <provider

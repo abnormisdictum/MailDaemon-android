@@ -114,6 +114,42 @@ Android shows at most three buttons of its own, as plain text, and only when
 the notification is opened. That is why SPAM is part of the notification
 itself.
 
+## LocalAI Launcher
+
+[LocalAI Launcher](https://github.com/abnormisdictum/LocalAI-Android-Launcher)
+can use your mail on the phone, if you let it: **Settings → LocalAI
+Launcher** has a switch each for reading, sending, moving and deleting. All
+are off at first, and go off again when you sign out or change servers.
+
+- **Closed by default:** while all switches are off, Android offers the door
+  (a content provider, `door/LauncherDoor`) to no app at all.
+- **One app only:** each call is checked against the launcher's package name
+  and the certificate its releases are signed with. This needs Android 9.
+- **Only while the phone is unlocked.**
+- **The launcher asks you** before sending, moving or deleting; MailDaemon
+  does not ask again. Mail it reads goes to the AI you set up there.
+- MailDaemon itself still connects to your MailDaemon server only.
+
+The launcher calls `ContentResolver.call` on
+`content://io.github.abnormisdictum.maildaemon.launcher` with a command and,
+in the extras, its values as JSON (`request`); the result holds JSON too
+(`answer`), or `error` and `message`:
+
+| Command | Values | Answer |
+|---|---|---|
+| `accounts` | | `accounts` |
+| `folders` | `account`? | `folders` |
+| `search` | `account`? `folder`? `words`? `from`? `unreadOnly`? `since`? `until`? `limit`? (at most 20) | `mails`, `more` |
+| `read` | `id` | the mail, its text up to 20,000 characters |
+| `send` | `account` `to` `cc`? `bcc`? `subject` `text` `replyTo`? `requestId` | `state`, `note` |
+| `move` | `id` `folder` | `state` |
+| `delete` | `id` `alsoOnServer`? | `state` |
+
+Errors are `off`, `locked`, `signed_out`, `bad_request`, `not_found`,
+`offline`, `failed`, and for `send` also `unsure`: the connection was lost and
+the mail may have gone out. A repeated `requestId` does not send again while
+the app keeps running.
+
 ## Spam
 
 Every message in the list has a spam button, as have the selection bar and an
@@ -124,7 +160,8 @@ server; see *Spam filter* in the MailDaemon repository.
 ## Development
 
 The app is a single module: `data` (API client and models), `push`
-(UnifiedPush receiver and notifications), `ui` (Compose screens) and `util`.
+(UnifiedPush receiver and notifications), `door`
+(what LocalAI Launcher may use), `ui` (Compose screens) and `util`.
 `./gradlew lintDebug testDebugUnitTest assembleDebug` builds and checks it;
 `scripts/emulator-test.sh` runs the instrumented tests against a fake
 MailDaemon server on an emulator (CI does this on every change).

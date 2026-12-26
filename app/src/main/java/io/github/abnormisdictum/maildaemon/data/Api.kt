@@ -24,7 +24,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** An error the API reported, or a network problem (status 0). */
-class ApiException(val problem: Problem) : IOException(problem.detail.ifBlank { problem.title.ifBlank { "The request failed." } }) {
+class ApiException(val problem: Problem, cause: Throwable? = null) :
+    IOException(problem.detail.ifBlank { problem.title.ifBlank { "The request failed." } }, cause) {
     val status get() = problem.status
     val code get() = problem.code
 }
@@ -124,7 +125,7 @@ class Api(private val store: AppStore) {
             val resp = try {
                 (if (slow) slowClient else client).newCall(req).execute()
             } catch (e: IOException) {
-                throw ApiException(Problem(status = 0, detail = "Cannot reach the server. Check your connection. (${e.message})"))
+                throw ApiException(Problem(status = 0, detail = "Cannot reach the server. Check your connection. (${e.message})"), e)
             }
             resp.use { check(it) }
         }

@@ -44,6 +44,11 @@ class AppStore(context: Context) {
         get() = prefs.getBoolean("push_wanted", false)
         set(v) = prefs.edit().putBoolean("push_wanted", v).apply()
 
+    /** What LocalAI Launcher may do (DoorAbility keys): nothing until the user says so. */
+    var launcherAbilities: Set<String>
+        get() = prefs.getStringSet("launcher_abilities", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("launcher_abilities", v).apply()
+
     /** What the Delete button of a mail notification does (a [DeleteChoice] key). */
     var notificationDelete: String
         get() = prefs.getString("notification_delete", DeleteChoice.Ask.key) ?: DeleteChoice.Ask.key
