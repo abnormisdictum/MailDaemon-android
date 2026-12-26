@@ -135,10 +135,15 @@ data class Part(
     @SerialName("content_id") val contentId: String = "",
     val multipart: Boolean = false,
     @SerialName("content_size") val size: Long = 0,
-)
+) {
+    /** Not part of the text itself, as the server tells it. */
+    val attached: Boolean get() = disposition == "attachment" || (filename.isNotEmpty() && disposition != "inline")
+}
 
 @Serializable
 data class View(val format: String = "text", val remote: Int = 0, val trackers: Int = 0)
+
+private val plainTypes = setOf("text/plain", "text/markdown", "text/x-markdown")
 
 @Serializable
 data class MessageDetail(
@@ -173,6 +178,10 @@ data class MessageDetail(
     val subjectText: String get() = subject.ifBlank { "(no subject)" }
 
     fun addresses(field: String): List<Address> = addresses.orEmpty().filter { it.field == field }
+
+    /** The mail has HTML and no plain text of its own, or a blank one ([textBody] may then hold words the server took from the HTML). */
+    val htmlOnly: Boolean
+        get() = view.format == "html" && (textBody.isBlank() || parts.orEmpty().none { it.contentType in plainTypes && !it.attached })
 
     /** Attachments, leaving out images the HTML shows inline. */
     val attachments: List<Part>

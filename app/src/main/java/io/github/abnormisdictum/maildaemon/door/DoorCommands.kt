@@ -14,29 +14,33 @@ import io.github.abnormisdictum.maildaemon.data.message
 import io.github.abnormisdictum.maildaemon.data.messageHtml
 import io.github.abnormisdictum.maildaemon.data.messages
 import io.github.abnormisdictum.maildaemon.data.sendMail
+import io.github.abnormisdictum.maildaemon.web.mailPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonObject
 import java.net.ConnectException
 import java.net.UnknownHostException
 
 /** What the launcher can ask for. Each command does one thing, through the app's own connection to its server. */
-class DoorCommands(private val api: Api, scope: CoroutineScope, private val mailChanged: () -> Unit) {
+class DoorCommands(private val api: Api, scope: CoroutineScope, private val drawing: MailPictures, private val mailChanged: () -> Unit) {
     private val sendOnce = SendOnce<JsonObject>(scope)
 
     /** Runs a command if its switch is on. Accounts and folders are needed by all of them, so any switch will do. */
-    suspend fun run(command: String, request: DoorRequest, on: Set<DoorAbility>): JsonObject = when (command) {
-        "accounts" -> allowed(on.isNotEmpty()) { accounts() }
-        "folders" -> allowed(on.isNotEmpty()) { folders(request) }
-        "search" -> allowed(DoorAbility.Read in on) { search(request) }
-        "read" -> allowed(DoorAbility.Read in on) { read(request) }
-        "send" -> allowed(DoorAbility.Send in on) { send(request) }
-        "move" -> allowed(DoorAbility.Move in on) { move(request) }
-        "delete" -> allowed(DoorAbility.Delete in on) { delete(request) }
+    suspend fun run(command: String, request: DoorRequest, on: Set<DoorAbility>): DoorAnswer = when (command) {
+        "accounts" -> allowed(on.isNotEmpty()) { words(accounts()) }
+        "folders" -> allowed(on.isNotEmpty()) { words(folders(request)) }
+        "search" -> allowed(DoorAbility.Read in on) { words(search(request)) }
+        "read" -> allowed(DoorAbility.Read in on) { words(read(request)) }
+        "picture" -> allowed(DoorAbility.Pictures in on) { picture(request, remote = DoorAbility.RemotePictures in on) }
+        "send" -> allowed(DoorAbility.Send in on) { words(send(request)) }
+        "move" -> allowed(DoorAbility.Move in on) { words(move(request)) }
+        "delete" -> allowed(DoorAbility.Delete in on) { words(delete(request)) }
         else -> throw DoorError(DoorError.BAD_REQUEST, "MailDaemon does not know the request \"$command\".")
     }
 
-    private suspend fun allowed(yes: Boolean, work: suspend () -> JsonObject): JsonObject =
+    private suspend fun allowed(yes: Boolean, work: suspend () -> DoorAnswer): DoorAnswer =
         if (yes) work() else throw DoorError(DoorError.OFF, "This is turned off in MailDaemon, under Settings, LocalAI Launcher.")
+
+    private fun words(answer: JsonObject) = DoorAnswer(answer)
 
     private suspend fun accounts() = DoorAnswers.accounts(api.accounts())
 
@@ -55,11 +59,21 @@ class DoorCommands(private val api: Api, scope: CoroutineScope, private val mail
         ),
     )
 
-    private suspend fun read(r: DoorRequest) = DoorAnswers.mail(withWords(api.message(r.id("id"))))
+    private suspend fun read(r: DoorRequest): JsonObject {
+        val mail = api.message(r.id("id"))
+        return DoorAnswers.mail(withWords(mail), mail.htmlOnly)
+    }
 
     /** Some mails carry a blank plain text beside their HTML: then the words come from the HTML. */
     private suspend fun withWords(mail: MessageDetail): MessageDetail =
         if (mail.textBody.isBlank() && mail.view.format == "html") mail.copy(textBody = HtmlWords.of(api.messageHtml(mail.id))) else mail
+
+    /** Only for a mail with HTML; the server has no page for another. */
+    private suspend fun picture(r: DoorRequest, remote: Boolean): DoorAnswer {
+        val mail = api.message(r.id("id"))
+        if (mail.view.format != "html") throw DoorError(DoorError.BAD_REQUEST, "This mail has only text.")
+        return DoorAnswers.pictures(drawing.of(mailPage(mail.id, remote, scrolls = false)))
+    }
 
     private suspend fun send(r: DoorRequest): JsonObject = sendOnce.run(r.needed("requestId")) {
         val mail = inThread(newMail(r), r)

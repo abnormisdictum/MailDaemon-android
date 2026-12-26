@@ -20,7 +20,7 @@ fun DoorSettings(switches: DoorSwitches) {
             help = "All off until you choose. Only LocalAI Launcher can use this, and only while the phone is unlocked.",
         )
         DoorAbility.entries.forEach { ability ->
-            SwitchRow(ability.title, ability.help, ability in on) {
+            SwitchRow(ability.title, ability.help, ability in on, enabled = ability.possible(on)) {
                 switches.set(ability, it)
                 on = switches.on
             }
