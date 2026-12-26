@@ -97,7 +97,7 @@ suspend fun Api.renameFolder(id: String, name: String): Mailbox = send("PATCH", 
 suspend fun Api.deleteFolder(id: String) = call("DELETE", "/mail/mailboxes/$id")
 
 suspend fun Api.sendMail(req: SendRequest): SendResult =
-    send("POST", "/mail/send", json.encodeToJsonElement(SendRequest.serializer(), req))
+    send("POST", "/mail/send", json.encodeToJsonElement(SendRequest.serializer(), req), slow = true)
 
 // ---- AI ----
 

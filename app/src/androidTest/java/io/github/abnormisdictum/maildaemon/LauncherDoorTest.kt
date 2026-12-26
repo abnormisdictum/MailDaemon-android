@@ -1,0 +1,155 @@
+package io.github.abnormisdictum.maildaemon
+
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Process
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.abnormisdictum.maildaemon.data.str
+import io.github.abnormisdictum.maildaemon.door.CallerCheck
+import io.github.abnormisdictum.maildaemon.door.DoorAbility
+import io.github.abnormisdictum.maildaemon.door.DoorError
+import io.github.abnormisdictum.maildaemon.door.DoorRequest
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** The door for LocalAI Launcher: who gets in, when, and what each command does on a fake server. */
+@RunWith(AndroidJUnit4::class)
+class LauncherDoorTest {
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val app get() = MailDaemonApp.from(context)
+    private val authority get() = context.packageName + ".launcher"
+    private val server = MockWebServer()
+    private val requests = CopyOnWriteArrayList<String>()
+    private var losesTheConnection = false
+
+    @Before
+    fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath.removePrefix("/api/v1")
+                requests += "${request.method} $path?${request.url.encodedQuery.orEmpty()} ${request.body?.utf8().orEmpty()}"
+                return answer(request.method, path)
+            }
+        }
+        server.start()
+        context.getSharedPreferences("maildaemon", 0).edit().clear()
+            .putString("server_url", "http://127.0.0.1:${server.port}").putBoolean("allow_http", true).commit()
+        app.store.session = "s1"
+        app.doorSwitches.allOff()
+    }
+
+    @After
+    fun stop() {
+        app.doorSwitches.allOff()
+        server.close()
+    }
+
+    private fun answer(method: String, path: String): MockResponse = when {
+        path == "/mail/send" && losesTheConnection -> MockResponse.Builder().onResponseStart(SocketEffect.ShutdownConnection).build()
+        path == "/mail/send" -> json("""{"ok":true,"saved_in":"Sent"}""")
+        path == "/mail/accounts" -> json("""[{"id":"a1","name":"Work","email":"work@x.test"}]""")
+        path == "/mail/messages/bulk" -> json("""{"done":1,"failed":[]}""")
+        path == "/mail/messages" -> json("""{"messages":[{"id":"m1","account_id":"a1","subject":"Hello","from_address":"anna@x.test"}],"next":"n","total":30}""")
+        path == "/mail/messages/m1" && method == "GET" -> json("""{"id":"m1","message_id":"<1@x>","references":"<0@x>","text_body":"Hi Pat"}""")
+        path == "/mail/messages/m1" -> json("{}")
+        else -> MockResponse.Builder().code(404).body("""{"status":404,"title":"Not found"}""").build()
+    }
+
+    private fun json(body: String) = MockResponse.Builder().code(200).setHeader("Content-Type", "application/json").body(body).build()
+
+    private fun run(command: String, request: String, vararg on: DoorAbility): JsonObject =
+        runBlocking { app.doorCommands.run(command, DoorRequest.parse(request), on.toSet()) }
+
+    private fun refusal(command: String, request: String, vararg on: DoorAbility): String =
+        assertThrows(DoorError::class.java) { run(command, request, *on) }.code
+
+    @Suppress("DEPRECATION")
+    private fun door() = context.packageManager.resolveContentProvider(authority, 0)
+
+    @Test
+    fun theDoorIsShutUntilASwitchIsOn() {
+        assertNull(door())
+        app.doorSwitches.set(DoorAbility.Read, true)
+        assertNotNull(door())
+        assertEquals(setOf(DoorAbility.Read), app.doorSwitches.on)
+        app.doorSwitches.set(DoorAbility.Read, false)
+        assertNull(door())
+    }
+
+    @Test
+    fun anotherAppIsTurnedAwayAtAnOpenDoor() {
+        app.doorSwitches.set(DoorAbility.Read, true)
+        assertThrows(SecurityException::class.java) { context.contentResolver.call(Uri.parse("content://$authority"), "accounts", null, null) }
+        assertTrue("nothing may reach the server", requests.isEmpty())
+    }
+
+    @Test
+    fun theCallerIsKnownByItsNameAndItsKey() {
+        // This app stands in for the launcher: its debug key is in the repository.
+        val key = "64a4cd4942edde96c5072543e3ae0478fef57801297130c60e827f8f0b496f3d"
+        val packages: PackageManager = context.packageManager
+        val me = context.packageName
+        assertTrue(CallerCheck(packages, me, key).accepts(me, Process.myUid()))
+        assertFalse("another key", CallerCheck(packages, me).accepts(me, Process.myUid()))
+        assertFalse("another name", CallerCheck(packages, "app.other", key).accepts(me, Process.myUid()))
+        assertFalse("no name", CallerCheck(packages, me, key).accepts(null, Process.myUid()))
+    }
+
+    @Test
+    fun eachCommandNeedsItsOwnSwitch() {
+        val all = DoorAbility.entries.toSet()
+        val needs = mapOf("search" to DoorAbility.Read, "read" to DoorAbility.Read, "send" to DoorAbility.Send, "move" to DoorAbility.Move, "delete" to DoorAbility.Delete)
+        for ((command, ability) in needs) assertEquals(command, DoorError.OFF, refusal(command, "{}", *(all - ability).toTypedArray()))
+        assertEquals(DoorError.OFF, refusal("accounts", "{}"))
+        assertTrue("nothing may reach the server", requests.isEmpty())
+    }
+
+    @Test
+    fun mailIsFoundAndRead() {
+        assertEquals("true", run("search", """{"words":"hello","unreadOnly":true,"limit":500}""", DoorAbility.Read).str("more"))
+        assertTrue(requests.single().contains("q=hello&unread=1&limit=20"))
+        assertEquals("Hi Pat", run("read", """{"id":"m1"}""", DoorAbility.Read).str("text"))
+        assertTrue("reading must not mark as read", requests.none { it.startsWith("PATCH") })
+    }
+
+    @Test
+    fun aMailIsSentOnceAndAsAgreed() {
+        val mail = """{"account":"a1","to":["anna@x.test","bo@x.test"],"subject":"Re: Hello","text":"Yes","replyTo":"m1","requestId":"once"}"""
+        repeat(2) { assertEquals("sent", run("send", mail, DoorAbility.Send).str("state")) }
+        val sent = requests.single { it.startsWith("POST /mail/send") }
+        for (part in listOf(""""to":"anna@x.test, bo@x.test"""", """"body":"Yes"""", """"in_reply_to":"<1@x>"""", """"references":"<0@x> <1@x>"""")) assertTrue(sent, sent.contains(part))
+    }
+
+    @Test
+    fun aLostConnectionIsNotCalledUnsent() {
+        losesTheConnection = true
+        assertEquals(DoorError.UNSURE, refusal("send", """{"account":"a1","to":["anna@x.test"],"text":"Yes","requestId":"lost"}""", DoorAbility.Send))
+    }
+
+    @Test
+    fun mailIsMovedAndDeletedWhereAsked() {
+        run("move", """{"id":"m1","folder":"b3"}""", DoorAbility.Move)
+        assertTrue(requests.last().contains(""""mailbox_id":"b3""""))
+        run("delete", """{"id":"m1"}""", DoorAbility.Delete)
+        assertTrue(requests.last().startsWith("DELETE /mail/messages/m1?from=maildaemon"))
+        run("delete", """{"id":"m1","alsoOnServer":true}""", DoorAbility.Delete)
+        assertTrue(requests.last().startsWith("DELETE /mail/messages/m1?from=server"))
+    }
+}
