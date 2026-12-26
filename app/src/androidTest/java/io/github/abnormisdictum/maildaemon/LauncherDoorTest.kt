@@ -69,6 +69,10 @@ class LauncherDoorTest {
         path == "/mail/messages" -> json("""{"messages":[{"id":"m1","account_id":"a1","subject":"Hello","from_address":"anna@x.test"}],"next":"n","total":30}""")
         path == "/mail/messages/m1" && method == "GET" -> json("""{"id":"m1","message_id":"<1@x>","references":"<0@x>","text_body":"Hi Pat"}""")
         path == "/mail/messages/m1" -> json("{}")
+        path == "/mail/messages/m2" -> json("""{"id":"m2","text_body":"  ","view":{"format":"html"}}""")
+        path == "/mail/messages/m2/html" -> MockResponse.Builder().code(200).setHeader("Content-Type", "text/html; charset=utf-8").body(
+            "<html><head><title>T</title><style>p{color:red}</style></head><body><style>.a{}</style><!-- note --><p>Your order</p><img src=\"/x\"><p>Ships &amp; arrives Monday</p></body></html>",
+        ).build()
         else -> MockResponse.Builder().code(404).body("""{"status":404,"title":"Not found"}""").build()
     }
 
@@ -127,6 +131,11 @@ class LauncherDoorTest {
         assertTrue(requests.single().contains("q=hello&unread=1&limit=20"))
         assertEquals("Hi Pat", run("read", """{"id":"m1"}""", DoorAbility.Read).str("text"))
         assertTrue("reading must not mark as read", requests.none { it.startsWith("PATCH") })
+    }
+
+    @Test
+    fun aMailWithABlankTextIsReadFromItsHtml() {
+        assertEquals("Your order\n\nShips & arrives Monday", run("read", """{"id":"m2"}""", DoorAbility.Read).str("text"))
     }
 
     @Test

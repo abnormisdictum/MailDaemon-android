@@ -3,6 +3,7 @@ package io.github.abnormisdictum.maildaemon.door
 import io.github.abnormisdictum.maildaemon.data.Api
 import io.github.abnormisdictum.maildaemon.data.ApiException
 import io.github.abnormisdictum.maildaemon.data.MailAction
+import io.github.abnormisdictum.maildaemon.data.MessageDetail
 import io.github.abnormisdictum.maildaemon.data.SendRequest
 import io.github.abnormisdictum.maildaemon.data.Target
 import io.github.abnormisdictum.maildaemon.data.accounts
@@ -10,6 +11,7 @@ import io.github.abnormisdictum.maildaemon.data.bulk
 import io.github.abnormisdictum.maildaemon.data.deleteMessage
 import io.github.abnormisdictum.maildaemon.data.mailboxes
 import io.github.abnormisdictum.maildaemon.data.message
+import io.github.abnormisdictum.maildaemon.data.messageHtml
 import io.github.abnormisdictum.maildaemon.data.messages
 import io.github.abnormisdictum.maildaemon.data.sendMail
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +55,11 @@ class DoorCommands(private val api: Api, scope: CoroutineScope, private val mail
         ),
     )
 
-    private suspend fun read(r: DoorRequest) = DoorAnswers.mail(api.message(r.id("id")))
+    private suspend fun read(r: DoorRequest) = DoorAnswers.mail(withWords(api.message(r.id("id"))))
+
+    /** Some mails carry a blank plain text beside their HTML: then the words come from the HTML. */
+    private suspend fun withWords(mail: MessageDetail): MessageDetail =
+        if (mail.textBody.isBlank() && mail.view.format == "html") mail.copy(textBody = HtmlWords.of(api.messageHtml(mail.id))) else mail
 
     private suspend fun send(r: DoorRequest): JsonObject = sendOnce.run(r.needed("requestId")) {
         val mail = inThread(newMail(r), r)

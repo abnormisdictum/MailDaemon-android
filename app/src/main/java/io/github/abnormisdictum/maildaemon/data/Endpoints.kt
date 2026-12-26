@@ -62,6 +62,10 @@ suspend fun Api.mailboxes(): List<Mailbox> = get("/mail/mailboxes")
 suspend fun Api.tags(): List<TagCount> = get("/mail/tags")
 suspend fun Api.messages(params: Map<String, String>): MessageList = get("/mail/messages?" + query(params))
 suspend fun Api.message(id: String): MessageDetail = get("/mail/messages/$id")
+
+/** The HTML of a message, made safe by the server. */
+suspend fun Api.messageHtml(id: String): String = raw("GET", "/mail/messages/$id/html")
+
 suspend fun Api.syncAccount(id: String) = call("POST", "/mail/accounts/$id/sync")
 
 suspend fun Api.setSeen(id: String, seen: Boolean) = call("PATCH", "/mail/messages/$id", jsonOf("seen" to seen))
