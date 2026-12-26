@@ -6,6 +6,7 @@ import io.github.abnormisdictum.maildaemon.data.Api
 import io.github.abnormisdictum.maildaemon.data.AppStore
 import io.github.abnormisdictum.maildaemon.door.DoorCommands
 import io.github.abnormisdictum.maildaemon.door.DoorSwitches
+import io.github.abnormisdictum.maildaemon.door.MailPictures
 import io.github.abnormisdictum.maildaemon.push.Notifications
 import io.github.abnormisdictum.maildaemon.push.Push
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +39,7 @@ class MailDaemonApp : Application() {
         api = Api(store)
         push = Push(this, store, api)
         doorSwitches = DoorSwitches(this, store)
-        doorCommands = DoorCommands(api, scope) { mailArrived.tryEmit(Unit) }
+        doorCommands = DoorCommands(api, scope, MailPictures(this, api, store)) { mailArrived.tryEmit(Unit) }
         Notifications.createChannels(this)
         // Attachments opened earlier are not kept between runs.
         File(cacheDir, ATTACHMENTS).deleteRecursively()

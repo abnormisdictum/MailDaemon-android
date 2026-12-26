@@ -21,6 +21,8 @@ object DoorAnswers {
 
     fun sent(r: SendResult): JsonObject = jsonOf("state" to "sent", "note" to r.warning)
 
+    fun pictures(p: Pictures): DoorAnswer = DoorAnswer(jsonOf("count" to p.files.size, "cut" to p.cut), p.files)
+
     fun accounts(list: List<MailAccount>): JsonObject =
         jsonOf("accounts" to list.map { mapOf("id" to it.id, "name" to it.name, "address" to it.email) })
 
@@ -34,11 +36,11 @@ object DoorAnswers {
         "at" to millis(m.date), "unread" to !m.seen, "hasFiles" to m.hasAttachments, "start" to m.snippet,
     )
 
-    fun mail(m: MessageDetail): JsonObject = jsonOf(
+    fun mail(m: MessageDetail, htmlOnly: Boolean = false): JsonObject = jsonOf(
         "id" to m.id, "account" to m.accountId, "from" to m.fromName, "fromAddress" to m.fromAddress, "subject" to m.subject,
         "at" to millis(m.date), "unread" to !m.seen, "hasFiles" to m.attachments.isNotEmpty(),
         "to" to m.addresses("to").map { it.address }, "cc" to m.addresses("cc").map { it.address }, "replyAddress" to replyAddress(m),
-        "text" to m.textBody.take(MAX_TEXT), "cut" to (m.textBody.length > MAX_TEXT),
+        "text" to m.textBody.take(MAX_TEXT), "cut" to (m.textBody.length > MAX_TEXT), "htmlOnly" to htmlOnly,
         "files" to m.attachments.map { mapOf("name" to it.filename, "size" to it.size) },
     )
 

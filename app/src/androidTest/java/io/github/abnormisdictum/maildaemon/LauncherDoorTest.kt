@@ -1,7 +1,11 @@
 package io.github.abnormisdictum.maildaemon
 
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -69,13 +73,22 @@ class LauncherDoorTest {
         path == "/mail/messages" -> json("""{"messages":[{"id":"m1","account_id":"a1","subject":"Hello","from_address":"anna@x.test"}],"next":"n","total":30}""")
         path == "/mail/messages/m1" && method == "GET" -> json("""{"id":"m1","message_id":"<1@x>","references":"<0@x>","text_body":"Hi Pat"}""")
         path == "/mail/messages/m1" -> json("{}")
+        path == "/mail/messages/m2" -> json("""{"id":"m2","text_body":"  ","view":{"format":"html"}}""")
+        path == "/mail/messages/m3" -> json("""{"id":"m3","text_body":"Sale","view":{"format":"html"},"parts":[{"id":"p1","content_type":"text/html"}]}""")
+        path == "/mail/messages/m3/html" -> MockResponse.Builder().code(200).setHeader("Content-Type", "text/html; charset=utf-8").body(
+            "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"><style>body{margin:0}div{height:900px}</style></head>" +
+                "<body><div style=\"background:#f00\"></div><div style=\"background:#00f\"></div></body></html>",
+        ).build()
+        path == "/mail/messages/m2/html" -> MockResponse.Builder().code(200).setHeader("Content-Type", "text/html; charset=utf-8").body(
+            "<html><head><title>T</title><style>p{color:red}</style></head><body><style>.a{}</style><!-- note --><p>Your order</p><img src=\"/x\"><p>Ships &amp; arrives Monday</p></body></html>",
+        ).build()
         else -> MockResponse.Builder().code(404).body("""{"status":404,"title":"Not found"}""").build()
     }
 
     private fun json(body: String) = MockResponse.Builder().code(200).setHeader("Content-Type", "application/json").body(body).build()
 
     private fun run(command: String, request: String, vararg on: DoorAbility): JsonObject =
-        runBlocking { app.doorCommands.run(command, DoorRequest.parse(request), on.toSet()) }
+        runBlocking { app.doorCommands.run(command, DoorRequest.parse(request), on.toSet()).words }
 
     private fun refusal(command: String, request: String, vararg on: DoorAbility): String =
         assertThrows(DoorError::class.java) { run(command, request, *on) }.code
@@ -115,7 +128,7 @@ class LauncherDoorTest {
     @Test
     fun eachCommandNeedsItsOwnSwitch() {
         val all = DoorAbility.entries.toSet()
-        val needs = mapOf("search" to DoorAbility.Read, "read" to DoorAbility.Read, "send" to DoorAbility.Send, "move" to DoorAbility.Move, "delete" to DoorAbility.Delete)
+        val needs = mapOf("search" to DoorAbility.Read, "read" to DoorAbility.Read, "picture" to DoorAbility.Pictures, "send" to DoorAbility.Send, "move" to DoorAbility.Move, "delete" to DoorAbility.Delete)
         for ((command, ability) in needs) assertEquals(command, DoorError.OFF, refusal(command, "{}", *(all - ability).toTypedArray()))
         assertEquals(DoorError.OFF, refusal("accounts", "{}"))
         assertTrue("nothing may reach the server", requests.isEmpty())
@@ -127,6 +140,34 @@ class LauncherDoorTest {
         assertTrue(requests.single().contains("q=hello&unread=1&limit=20"))
         assertEquals("Hi Pat", run("read", """{"id":"m1"}""", DoorAbility.Read).str("text"))
         assertTrue("reading must not mark as read", requests.none { it.startsWith("PATCH") })
+    }
+
+    @Test
+    fun aMailWithABlankTextIsReadFromItsHtml() {
+        assertEquals("Your order\n\nShips & arrives Monday", run("read", """{"id":"m2"}""", DoorAbility.Read).str("text"))
+    }
+
+    @Test
+    fun aMailWithoutPlainTextIsDrawnFromTopToBottom() {
+        assertEquals("true", run("read", """{"id":"m3"}""", DoorAbility.Read).str("htmlOnly"))
+        val answer = runBlocking { app.doorCommands.run("picture", DoorRequest.parse("""{"id":"m3"}"""), setOf(DoorAbility.Read, DoorAbility.Pictures)) }
+        val pictures = answer.pictures.map { file -> ParcelFileDescriptor.AutoCloseInputStream(file).use { BitmapFactory.decodeStream(it) } }
+        val sizes = pictures.map { "${it.width}x${it.height}" }
+        assertEquals(answer.words.toString(), pictures.size.toString(), answer.words.str("count"))
+        assertEquals("false", answer.words.str("cut"))
+        val density = context.resources.displayMetrics.density
+        assertEquals("$sizes", 1800 * density, pictures.sumOf { it.height }.toFloat(), 20f)
+        fun colour(p: Bitmap, y: Int) = p.getPixel(p.width / 2, y).let { if (Color.red(it) > 200 && Color.blue(it) < 60) "red" else if (Color.blue(it) > 200 && Color.red(it) < 60) "blue" else Integer.toHexString(it) }
+        assertEquals("$sizes", "red", colour(pictures.first(), 10))
+        assertEquals("$sizes", "blue", colour(pictures.last(), pictures.last().height - 10))
+        assertTrue("no pictures from the internet", requests.none { it.contains("external") })
+        assertTrue("nothing is left behind", context.cacheDir.listFiles().orEmpty().none { it.name.startsWith("mail") && it.name.endsWith(".jpg") })
+    }
+
+    @Test
+    fun picturesFromTheInternetNeedTheirOwnSwitch() {
+        runBlocking { app.doorCommands.run("picture", DoorRequest.parse("""{"id":"m3"}"""), setOf(DoorAbility.Read, DoorAbility.Pictures, DoorAbility.RemotePictures)) }
+        assertTrue(requests.any { it.contains("/mail/messages/m3/html") && it.contains("external=1") })
     }
 
     @Test

@@ -118,8 +118,8 @@ itself.
 
 [LocalAI Launcher](https://github.com/abnormisdictum/LocalAI-Android-Launcher)
 can use your mail on the phone, if you let it: **Settings → LocalAI
-Launcher** has a switch each for reading, sending, moving and deleting. All
-are off at first, and go off again when you sign out or change servers.
+Launcher** has a switch each for reading, pictures of emails, sending, moving
+and deleting. All are off at first, and go off again when you sign out or change servers.
 
 - **Closed by default:** while all switches are off, Android offers the door
   (a content provider, `door/LauncherDoor`) to no app at all.
@@ -141,9 +141,17 @@ in the extras, its values as JSON (`request`); the result holds JSON too
 | `folders` | `account`? | `folders` |
 | `search` | `account`? `folder`? `words`? `from`? `unreadOnly`? `since`? `until`? `limit`? (at most 20) | `mails`, `more` |
 | `read` | `id` | the mail, its text up to 20,000 characters |
+| `picture` | `id` | `count`, `cut`; and the pictures |
 | `send` | `account` `to` `cc`? `bcc`? `subject` `text` `replyTo`? `requestId` | `state`, `note` |
 | `move` | `id` `folder` | `state` |
 | `delete` | `id` `alsoOnServer`? | `state` |
+
+`read` says `htmlOnly` when a mail has HTML and no plain text of its own.
+`picture` draws such a mail on the phone, scripts off, and hands it over as at
+most 5 JPEG pictures from top to bottom: open files (`ParcelFileDescriptor`)
+under `pictures` in the result, already deleted from the phone's storage.
+Pictures from the internet are left out unless their own switch is on, since
+loading them can tell the sender that the mail was opened.
 
 Errors are `off`, `locked`, `signed_out`, `bad_request`, `not_found`,
 `offline`, `failed`, and for `send` also `unsure`: the connection was lost and

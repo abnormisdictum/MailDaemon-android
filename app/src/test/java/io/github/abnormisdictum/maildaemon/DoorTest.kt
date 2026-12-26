@@ -3,15 +3,19 @@ package io.github.abnormisdictum.maildaemon
 import io.github.abnormisdictum.maildaemon.data.Address
 import io.github.abnormisdictum.maildaemon.data.ApiException
 import io.github.abnormisdictum.maildaemon.data.MessageDetail
+import io.github.abnormisdictum.maildaemon.data.Part
 import io.github.abnormisdictum.maildaemon.data.Problem
+import io.github.abnormisdictum.maildaemon.data.View
 import io.github.abnormisdictum.maildaemon.data.str
 import io.github.abnormisdictum.maildaemon.door.DoorAbility
 import io.github.abnormisdictum.maildaemon.door.DoorAnswers
 import io.github.abnormisdictum.maildaemon.door.DoorError
 import io.github.abnormisdictum.maildaemon.door.DoorRequest
+import io.github.abnormisdictum.maildaemon.door.MailPictures
 import io.github.abnormisdictum.maildaemon.door.SendOnce
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +59,34 @@ class DoorTest {
         assertEquals(DoorAnswers.MAX_TEXT, answer.str("text").length)
         assertEquals("true", answer.str("cut"))
         assertEquals("1796637600000", answer.str("at"))
+    }
+
+    @Test
+    fun aSwitchThatNeedsAnotherGoesOffWithIt() {
+        val all = DoorAbility.entries.toSet()
+        assertEquals(all, DoorAbility.met(all))
+        assertEquals(setOf(DoorAbility.Send), DoorAbility.met(setOf(DoorAbility.Send, DoorAbility.Pictures, DoorAbility.RemotePictures)))
+        assertEquals(setOf(DoorAbility.Read), DoorAbility.met(setOf(DoorAbility.Read, DoorAbility.RemotePictures)))
+    }
+
+    @Test
+    fun aMailWithoutPlainTextOfItsOwnIsHtmlOnly() {
+        val html = Part("p1", contentType = "text/html")
+        val plain = Part("p2", contentType = "text/plain")
+        val mail = MessageDetail(id = "m1", textBody = "Words", view = View("html"), parts = listOf(html))
+        assertTrue(mail.htmlOnly)
+        assertTrue("only a file", mail.copy(parts = listOf(html, plain.copy(filename = "notes.txt"))).htmlOnly)
+        assertTrue("a blank text", mail.copy(textBody = " ", parts = listOf(plain, html)).htmlOnly)
+        assertFalse(mail.copy(parts = listOf(plain, html)).htmlOnly)
+        assertFalse(mail.copy(view = View("text"), parts = listOf(plain)).htmlOnly)
+    }
+
+    @Test
+    fun aLongMailIsDrawnInPiecesUpToALimit() {
+        assertEquals(listOf(0), MailPictures.tops(1))
+        assertEquals(listOf(0), MailPictures.tops(MailPictures.PIECE_HEIGHT))
+        assertEquals(listOf(0, 1600), MailPictures.tops(MailPictures.PIECE_HEIGHT + 1))
+        assertEquals(MailPictures.MAX_PIECES, MailPictures.tops(1_000_000).size)
     }
 
     @Test

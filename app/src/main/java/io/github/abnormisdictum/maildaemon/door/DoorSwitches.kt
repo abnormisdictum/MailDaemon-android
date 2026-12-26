@@ -14,7 +14,8 @@ class DoorSwitches(private val context: Context, private val store: AppStore) {
 
     fun allOff() = save(emptySet())
 
-    private fun save(abilities: Set<DoorAbility>) {
+    private fun save(wanted: Set<DoorAbility>) {
+        val abilities = DoorAbility.met(wanted)
         store.launcherAbilities = abilities.map { it.key }.toSet()
         openDoor(abilities.isNotEmpty())
     }

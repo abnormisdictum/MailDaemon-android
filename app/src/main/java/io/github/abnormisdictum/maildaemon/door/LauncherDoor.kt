@@ -12,7 +12,6 @@ import io.github.abnormisdictum.maildaemon.data.ApiException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 
 /**
  * The door through which LocalAI Launcher, and no other app, can use the
@@ -31,20 +30,23 @@ class LauncherDoor : ContentProvider() {
             throw SecurityException("Only LocalAI Launcher may use this.")
         }
         val answer = runBlocking { answer(startedApp(), method, extras?.getString(REQUEST) ?: "{}") }
-        return Bundle().apply { putString(ANSWER, answer.toString()) }
+        return Bundle().apply {
+            putString(ANSWER, answer.words.toString())
+            if (answer.pictures.isNotEmpty()) putParcelableArrayList(PICTURES, ArrayList(answer.pictures))
+        }
     }
 
     /** A call can arrive while the app is still starting; its main thread is free only once it has. */
     private suspend fun startedApp(): MailDaemonApp = withContext(Dispatchers.Main) { MailDaemonApp.from(phone) }
 
-    private suspend fun answer(app: MailDaemonApp, command: String, request: String): JsonObject = try {
+    private suspend fun answer(app: MailDaemonApp, command: String, request: String): DoorAnswer = try {
         checkUnlocked()
         checkSignedIn(app)
         app.doorCommands.run(command, DoorRequest.parse(request), app.doorSwitches.on)
     } catch (e: DoorError) {
-        e.answer()
+        DoorAnswer(e.answer())
     } catch (e: ApiException) {
-        DoorError.of(e).answer()
+        DoorAnswer(DoorError.of(e).answer())
     }
 
     private fun checkUnlocked() {
@@ -67,5 +69,6 @@ class LauncherDoor : ContentProvider() {
     companion object {
         const val REQUEST = "request"
         const val ANSWER = "answer"
+        const val PICTURES = "pictures"
     }
 }

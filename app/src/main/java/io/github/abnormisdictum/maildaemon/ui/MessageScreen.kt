@@ -1,15 +1,10 @@
 package io.github.abnormisdictum.maildaemon.ui
 
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -94,13 +89,16 @@ import io.github.abnormisdictum.maildaemon.data.MessageDetail
 import io.github.abnormisdictum.maildaemon.data.Part
 import io.github.abnormisdictum.maildaemon.data.Target
 import io.github.abnormisdictum.maildaemon.data.message
-import io.github.abnormisdictum.maildaemon.data.sameServer
 import io.github.abnormisdictum.maildaemon.data.setSeen
 import io.github.abnormisdictum.maildaemon.data.spamReason
 import io.github.abnormisdictum.maildaemon.data.summarize
 import io.github.abnormisdictum.maildaemon.push.Notifications
 import io.github.abnormisdictum.maildaemon.util.Format
-import java.io.ByteArrayInputStream
+import io.github.abnormisdictum.maildaemon.web.ServerOnlyClient
+import io.github.abnormisdictum.maildaemon.web.mailPage
+import io.github.abnormisdictum.maildaemon.web.open
+import io.github.abnormisdictum.maildaemon.web.restrict
+import io.github.abnormisdictum.maildaemon.web.webViewAvailable
 import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -277,7 +275,7 @@ fun MessageScreen(m: AppModel, mail: MailModel, id: String, pane: Boolean) {
                 }
                 val web = remember(d.id) {
                     movableContentOf { modifier: Modifier ->
-                        MailWebView(m.api, m.store.serverUrl, "/mail/messages/${d.id}/html?scroll=1" + if (external) "&external=1" else "", modifier)
+                        MailWebView(m.api, m.store.serverUrl, mailPage(d.id, remote = external, scrolls = true), modifier)
                     }
                 }
                 BoxWithConstraints(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -450,26 +448,7 @@ private suspend fun openPart(context: Context, api: Api, p: Part) {
     }
 }
 
-/**
- * Whether this phone has a WebView. Some minimal ROMs have none; messages
- * are then shown as text.
- */
-private fun webViewAvailable(context: Context): Boolean = try {
-    android.webkit.WebSettings.getDefaultUserAgent(context)
-    true
-} catch (e: Exception) {
-    false
-}
-
-/**
- * Shows the server's sanitized HTML for a message. Scripts are off, and the
- * view only talks to the MailDaemon server: remote content is fetched
- * through the server's proxy, and links open in the browser.
- */
-@SuppressLint("SetJavaScriptEnabled")
-/** The answer to a request for anything but the server: a plain refusal, with a body so the view can read it. */
-private fun blocked() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream("Blocked: not the MailDaemon server.".toByteArray()))
-
+/** Shows a message's page (see web/MailPage); links open in the browser. */
 @Composable
 private fun MailWebView(api: Api, server: String, path: String, modifier: Modifier) {
     val context = LocalContext.current
@@ -486,19 +465,10 @@ private fun MailWebView(api: Api, server: String, path: String, modifier: Modifi
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 isVerticalScrollBarEnabled = true
-                settings.javaScriptEnabled = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.domStorageEnabled = false
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                settings.loadWithOverviewMode = true
-                settings.useWideViewPort = true
+                restrict()
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                settings.setSupportMultipleWindows(false)
-                // No lookups at Google (Safe Browsing): the view only loads from the server.
-                settings.safeBrowsingEnabled = false
-                webViewClient = object : WebViewClient() {
+                webViewClient = object : ServerOnlyClient(server) {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val u = request.url
                         if (request.isForMainFrame && u.scheme in setOf("http", "https", "mailto")) {
@@ -510,26 +480,13 @@ private fun MailWebView(api: Api, server: String, path: String, modifier: Modifi
                         }
                         return true
                     }
-
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                        // Everything comes from the server; anything else is refused.
-                        if (!sameServer(request.url.toString(), server)) return blocked()
-                        return null
-                    }
                 }
             }
         },
         update = { view ->
             if (view.tag != url) {
                 view.tag = url
-                val cookies = CookieManager.getInstance()
-                cookies.setAcceptCookie(true)
-                api.sessionCookie?.let { value ->
-                    val secure = if (server.startsWith("https://")) "; Secure" else ""
-                    cookies.setCookie(server, "${Api.SESSION_COOKIE}=$value; Path=/; HttpOnly$secure") {
-                        view.loadUrl(url)
-                    }
-                } ?: view.loadUrl(url)
+                view.open(api, server, url)
             }
         },
     )
