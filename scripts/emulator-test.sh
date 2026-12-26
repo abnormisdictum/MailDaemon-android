@@ -7,7 +7,7 @@ set -u
 adb logcat -c
 # TESTS: a comma-separated list of tests, for all when empty.
 out=$(adb shell am instrument -w -r ${TESTS:+-e class "$TESTS"} io.github.abnormisdictum.maildaemon.debug.test/androidx.test.runner.AndroidJUnitRunner)
-echo "$out" | grep -vE "^INSTRUMENTATION_STATUS: (class|current|id|numtests)=|^\s+at (androidx|org\.junit|java|android|kotlin)" | head -300
+echo "$out" | grep -vE "^INSTRUMENTATION_STATUS: (class|current|id|numtests)=|^\s+at (org\.junit|java|android\.|com\.android)" | head -600
 echo "--- layout ---"
 adb logcat -d -v raw -s LayoutAudit:I
 mkdir -p shots
