@@ -3,6 +3,7 @@ package io.github.abnormisdictum.maildaemon.door
 import android.app.KeyguardManager
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
@@ -20,11 +21,13 @@ import kotlinx.serialization.json.JsonObject
  * answered as JSON.
  */
 class LauncherDoor : ContentProvider() {
+    /** The provider's context, which Android has set before any call. */
+    private val phone: Context get() = checkNotNull(context)
+
     override fun onCreate() = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        val context = requireContext()
-        if (!CallerCheck(context.packageManager).accepts(callingPackage, Binder.getCallingUid())) {
+        if (!CallerCheck(phone.packageManager).accepts(callingPackage, Binder.getCallingUid())) {
             throw SecurityException("Only LocalAI Launcher may use this.")
         }
         val answer = runBlocking { answer(startedApp(), method, extras?.getString(REQUEST) ?: "{}") }
@@ -32,7 +35,7 @@ class LauncherDoor : ContentProvider() {
     }
 
     /** A call can arrive while the app is still starting; its main thread is free only once it has. */
-    private suspend fun startedApp(): MailDaemonApp = withContext(Dispatchers.Main) { MailDaemonApp.from(requireContext()) }
+    private suspend fun startedApp(): MailDaemonApp = withContext(Dispatchers.Main) { MailDaemonApp.from(phone) }
 
     private suspend fun answer(app: MailDaemonApp, command: String, request: String): JsonObject = try {
         checkUnlocked()
@@ -45,7 +48,7 @@ class LauncherDoor : ContentProvider() {
     }
 
     private fun checkUnlocked() {
-        if (requireContext().getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+        if (phone.getSystemService(KeyguardManager::class.java).isDeviceLocked) {
             throw DoorError(DoorError.LOCKED, "Unlock the phone first.")
         }
     }
