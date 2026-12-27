@@ -186,9 +186,6 @@ A tool that fails says why in a sentence, with a code in
 `delete` need `_meta["io.github.abnormisdictum/requestId"]`; the same id again
 gives the first outcome and changes nothing, while the app keeps running.
 
-Launchers from before this format, which ask by the name of a command, still
-work for now (`door/OldCommands`).
-
 ## Spam
 
 Every message in the list has a spam button, as have the selection bar and an

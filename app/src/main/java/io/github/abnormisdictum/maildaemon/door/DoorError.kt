@@ -1,13 +1,9 @@
 package io.github.abnormisdictum.maildaemon.door
 
 import io.github.abnormisdictum.maildaemon.data.ApiException
-import io.github.abnormisdictum.maildaemon.data.jsonOf
-import kotlinx.serialization.json.JsonObject
 
 /** Why a request was not carried out: a code for the launcher and a sentence for the user. */
 class DoorError(val code: String, message: String) : Exception(message) {
-    fun answer(): JsonObject = jsonOf("error" to code, "message" to message)
-
     companion object {
         const val OFF = "off"
         const val LOCKED = "locked"
