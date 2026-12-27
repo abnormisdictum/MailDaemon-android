@@ -654,7 +654,7 @@ class AppTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             app.updates = Updates(app.store, app.scope, Releases("1.0", "$github/latest", github), GitHub { true }, Installer(app))
         }
-        app.store.updates = true
+        app.store.lookEvery = 60
         app.store.nextLook = 0
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor("Version 9.9 is here")
@@ -665,6 +665,31 @@ class AppTest {
         compose.onNodeWithText("Not today").performClick()
         until("no question") { !isShown(hasText("Version 9.9 is here")) }
         assertTrue(app.store.nextLook > System.currentTimeMillis() + 23 * 60 * 60_000L)
+        scenario.close()
+    }
+
+    /** Looking for new versions is off at first, happens every hour once it is on, or as often as the user likes. */
+    @Test
+    fun theUserChoosesHowOftenToLookForUpdates() {
+        val app = MailDaemonApp.from(context)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.updates = Updates(app.store, app.scope, Releases("99.0", "http://127.0.0.1:${server.port}/latest"), GitHub { true }, Installer(app))
+        }
+        app.store.lookEvery = 0
+        val scenario = signIn()
+        scenario.go(Screen.Settings)
+        waitFor("Look for new versions")
+        compose.onNodeWithText("Look for new versions").performScrollTo().performClick()
+        until("every hour") { app.store.lookEvery == 60 }
+        compose.onNodeWithText("Every hour").performScrollTo().performClick()
+        waitFor("Every 5 days")
+        shot("update-times")
+        compose.onNodeWithText("Every 5 days").performScrollTo().performClick()
+        until("every 5 days") { app.store.lookEvery == 5 * 24 * 60 }
+        compose.onNodeWithText("Every 5 days").performScrollTo().performClick()
+        waitFor("Never")
+        compose.onNodeWithText("Never").performScrollTo().performClick()
+        until("never") { app.store.lookEvery == 0 }
         scenario.close()
     }
 

@@ -79,8 +79,9 @@ lacks a part it uses:
 
 ## Updates
 
-**Settings → Updates** can look for a newer version of the app once a day, or
-when you tap *Look now*. A dialog then offers it: *Update* downloads and
+**Settings → Updates** can look for a newer version of the app while you
+use it, as often as you choose (every 15 minutes to every 5 days, or never),
+or when you tap *Look now*. A dialog then offers it: *Update* downloads and
 installs it, *Not today* leaves you alone for a day.
 
 - **Off by default**, because it is a connection besides your server. It goes

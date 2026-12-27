@@ -194,7 +194,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** The app came to the front again. */
     fun resumed() {
-        updates.lookDaily()
         val fix = push.state.value.fix
         if (phase == Phase.Main && (fix == io.github.abnormisdictum.maildaemon.push.Push.Fix.AllowNotifications ||
                 fix == io.github.abnormisdictum.maildaemon.push.Push.Fix.InstallDistributor)

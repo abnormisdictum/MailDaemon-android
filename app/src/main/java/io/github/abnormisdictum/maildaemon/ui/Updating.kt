@@ -4,6 +4,7 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,18 +31,28 @@ import io.github.abnormisdictum.maildaemon.update.UpdateProblem
 import io.github.abnormisdictum.maildaemon.update.Updates
 import kotlinx.coroutines.launch
 
-/** Settings → Updates: whether the app looks for newer versions of itself. */
+private const val NEVER = 0
+private const val HOUR = 60
+private const val DAY = 24 * HOUR
+
+/** How often the app can look for a newer version, in minutes and in words. */
+private val TIMES = mapOf(15 to "Every 15 minutes", 30 to "Every 30 minutes", HOUR to "Every hour") + listOf(2, 4, 8, 16).associate { it * HOUR to "Every $it hours" } + (DAY to "Every day") + (2..5).associate { it * DAY to "Every $it days" } + (NEVER to "Never")
+
+/** Settings → Updates: whether and how often the app looks for newer versions of itself. */
 @Composable
 fun UpdateSettings(m: AppModel) {
     val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(m.store.updates) }
+    var every by remember { mutableIntStateOf(m.store.lookEvery) }
+    fun look(minutes: Int) {
+        every = minutes
+        m.store.lookEvery = minutes
+        m.store.nextLook = 0
+    }
     var looking by remember { mutableStateOf(false) }
     GroupTitle("Updates")
     Group {
-        SwitchRow("Look for new versions", "Once a day, on GitHub: the only connection besides your server. Nothing is downloaded until you say so.", on) {
-            on = it
-            m.store.updates = it
-        }
+        SwitchRow("Look for new versions", "On GitHub, while you use the app: the only connection besides your server. Nothing is downloaded until you say so.", every > 0) { look(if (it) HOUR else NEVER) }
+        DropdownField("How often", every, TIMES.keys.toList(), { TIMES[it] ?: "Every $it minutes" }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), ::look)
         ActionRow("Look now", icon = Icons.Outlined.SystemUpdate, enabled = !looking) {
             looking = true
             scope.launch {
