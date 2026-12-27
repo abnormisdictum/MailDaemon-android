@@ -1,12 +1,15 @@
 package io.github.abnormisdictum.maildaemon
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.View
@@ -113,8 +116,23 @@ class AppTest {
         append("<p>END OF MESSAGE</p></div></body></html>")
     }
 
+    /** Why activities ended, for the message of a test that fails: a new one starts without what the old one held. */
+    private val ended = CopyOnWriteArrayList<String>()
+    private val watcher = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityDestroyed(activity: Activity) {
+            ended += if (activity.isChangingConfigurations) "made anew for 0x" + Integer.toHexString(activity.changingConfigurations) else "finished"
+        }
+        override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityResumed(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+    }
+
     @Before
     fun start() {
+        MailDaemonApp.from(context).registerActivityLifecycleCallbacks(watcher)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.url
@@ -186,6 +204,7 @@ class AppTest {
 
     @After
     fun stop() {
+        MailDaemonApp.from(context).unregisterActivityLifecycleCallbacks(watcher)
         server.close()
     }
 
@@ -201,7 +220,7 @@ class AppTest {
         try {
             compose.waitUntil(ms) {
                 // Between two activities there is no Compose content for a moment.
-                try { cond() } catch (e: IllegalStateException) { false }
+                try { cond() } catch (e: IllegalStateException) { if (e.message.orEmpty().startsWith("No compose hierarchies")) false else throw e }
             }
         } catch (e: Throwable) {
             shot("fail-$step")
@@ -210,7 +229,7 @@ class AppTest {
                     .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }
                     .filter { it.isNotBlank() }.joinToString(" | ")
             }.getOrDefault("(no compose content)")
-            throw AssertionError("Timed out at '$step'.\nScreen: $screen\nRequests: ${requests.joinToString("; ")}", e)
+            throw AssertionError("Timed out at '$step'.\nScreen: $screen\nActivities ended: $ended\nRequests: ${requests.joinToString("; ")}", e)
         }
     }
 
@@ -240,7 +259,7 @@ class AppTest {
 
     @Test
     fun groupCountsComeFromTheServerAndStayPut() {
-        signIn()
+        val scenario = signIn()
         compose.waitForIdle()
         shot("1-all-mail")
         assertEquals("2", text(compose.onNodeWithTag("count-Starred", useUnmergedTree = true)))
@@ -257,6 +276,7 @@ class AppTest {
         assertEquals("2", text(compose.onNodeWithTag("count-Starred", useUnmergedTree = true)))
         assertEquals("1", text(compose.onNodeWithTag("count-Important", useUnmergedTree = true)))
         assertEquals("5", text(compose.onNodeWithTag("count-Other", useUnmergedTree = true)))
+        scenario.close()
     }
 
     private fun findWebView(root: View): WebView? {
@@ -298,6 +318,7 @@ class AppTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { atEnd = !web!!.canScrollVertically(1) }
         shot("5-message-end")
         assertTrue("the end of the message must be reachable", atEnd)
+        scenario.close()
     }
 
     private fun notification(): Notification? = context.getSystemService(NotificationManager::class.java)
@@ -611,6 +632,19 @@ class AppTest {
         } finally {
             becomeItselfAgain()
         }
+        scenario.close()
+    }
+
+    /** Android makes the screen anew for some changes no app can opt out of, such as new wallpaper colours. */
+    @Test
+    fun aHalfWrittenMessageSurvivesANewActivity() {
+        val scenario = signIn()
+        scenario.go(Screen.Compose())
+        waitFor("Subject")
+        compose.onNode(hasSetTextAction() and hasText("Subject")).performTextInput("Half written")
+        waitFor("Half written")
+        scenario.recreate()
+        waitFor("Half written")
         scenario.close()
     }
 

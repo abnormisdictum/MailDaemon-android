@@ -79,28 +79,39 @@ import kotlinx.coroutines.withContext
 /** What the server accepts in one message, attachments included (base64 adds a third). */
 private const val MAX_ATTACHMENTS = 24L * 1024 * 1024
 
-private class Picked(val name: String, val type: String, val bytes: ByteArray)
+class Picked(val name: String, val type: String, val bytes: ByteArray)
+
+/** A message being written: how it began, how it is now, and its attachments. */
+class Writing {
+    var original by mutableStateOf<Draft?>(null)
+    var draft by mutableStateOf<Draft?>(null)
+    val files = mutableStateListOf<Picked>()
+    var showCc by mutableStateOf(false)
+}
 
 @Composable
-fun ComposeScreen(m: AppModel, mail: MailModel, mode: ComposeMode, sourceId: String) {
+fun ComposeScreen(m: AppModel, mail: MailModel, mode: ComposeMode, sourceId: String, writing: Writing) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf<Draft?>(if (mode == ComposeMode.New) Draft(accountId = mail.accountId.ifEmpty { mail.accounts.firstOrNull()?.id.orEmpty() }) else null) }
-    val files = remember { mutableStateListOf<Picked>() }
-    var showCc by remember { mutableStateOf(false) }
+    var draft by writing::draft
+    val files = writing.files
+    var showCc by writing::showCc
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var leaving by remember { mutableStateOf(false) }
     var aiOpen by remember { mutableStateOf(false) }
     var instruction by remember { mutableStateOf("") }
     var drafting by remember { mutableStateOf(false) }
-    var original by remember { mutableStateOf<Draft?>(null) }
+    var original by writing::original
 
     LaunchedEffect(mode, sourceId) {
+        if (original != null) return@LaunchedEffect // begun before
         if (mode == ComposeMode.New) {
+            draft = Draft(accountId = mail.accountId.ifEmpty { mail.accounts.firstOrNull()?.id.orEmpty() })
             original = draft
             return@LaunchedEffect
         }
+        files.clear()
         try {
             val src = m.api.message(sourceId)
             val date = Format.longDate(src.headerDate ?: src.date)
