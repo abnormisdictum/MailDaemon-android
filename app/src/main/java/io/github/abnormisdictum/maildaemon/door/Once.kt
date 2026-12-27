@@ -6,7 +6,7 @@ import kotlinx.coroutines.async
 import java.util.concurrent.ConcurrentHashMap
 
 /** Does the work of each request id once. The same id again gets the first one's outcome, so no mail is sent twice. */
-class SendOnce<T>(private val scope: CoroutineScope) {
+class Once<T>(private val scope: CoroutineScope) {
     private val started = ConcurrentHashMap<String, Deferred<T>>()
 
     suspend fun run(requestId: String, work: suspend () -> T): T =

@@ -16,7 +16,7 @@ class DoorError(val code: String, message: String) : Exception(message) {
         const val NOT_FOUND = "not_found"
         const val OFFLINE = "offline"
         const val FAILED = "failed"
-        /** The connection was lost while sending: the mail may have gone out. */
+        /** The connection was lost midway: it may have happened. */
         const val UNSURE = "unsure"
 
         fun of(e: ApiException) = DoorError(

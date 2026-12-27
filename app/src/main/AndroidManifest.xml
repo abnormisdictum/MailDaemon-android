@@ -84,7 +84,12 @@
             android:authorities="${applicationId}.launcher"
             android:enabled="false"
             android:exported="true"
-            tools:ignore="ExportedContentProvider" />
+            tools:ignore="ExportedContentProvider">
+            <!-- By this the launcher finds the apps that have tools for it. -->
+            <intent-filter>
+                <action android:name="io.github.abnormisdictum.TOOLS" />
+            </intent-filter>
+        </provider>
 
         <!-- Opens downloaded attachments in other apps, read-only. -->
         <provider
