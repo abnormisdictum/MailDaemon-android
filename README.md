@@ -1,4 +1,4 @@
-# Maildroid
+# MailDaemon for Android
 
 The Android app of [MailDaemon](https://github.com/abnormisdictum/MailDaemon): a native companion app (Kotlin, Jetpack Compose, Android 8
 or newer) that uses the same REST API as the web interface. It covers daily
