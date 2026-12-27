@@ -9,12 +9,16 @@ import io.github.abnormisdictum.maildaemon.door.DoorSwitches
 import io.github.abnormisdictum.maildaemon.door.MailPictures
 import io.github.abnormisdictum.maildaemon.push.Notifications
 import io.github.abnormisdictum.maildaemon.push.Push
+import io.github.abnormisdictum.maildaemon.update.GitHub
+import io.github.abnormisdictum.maildaemon.update.Installer
+import io.github.abnormisdictum.maildaemon.update.Releases
+import io.github.abnormisdictum.maildaemon.update.Updates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
-/** Holds the app's single store, API client, push registration and door for the launcher. */
+/** Holds the app's single store, API client, push registration, door for the launcher and updates. */
 class MailDaemonApp : Application() {
     lateinit var store: AppStore
         private set
@@ -26,6 +30,8 @@ class MailDaemonApp : Application() {
         private set
     lateinit var doorCommands: DoorCommands
         private set
+    lateinit var updates: Updates
+        internal set // the tests put another GitHub in its place
 
     /** New mail was notified, or the launcher changed something; the open list updates its counts. */
     val mailArrived = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -40,6 +46,7 @@ class MailDaemonApp : Application() {
         push = Push(this, store, api)
         doorSwitches = DoorSwitches(this, store)
         doorCommands = DoorCommands(api, scope, MailPictures(this, api, store)) { mailArrived.tryEmit(Unit) }
+        updates = Updates(store, scope, Releases(BuildConfig.VERSION_NAME), GitHub(), Installer(this))
         Notifications.createChannels(this)
         // Attachments opened earlier are not kept between runs.
         File(cacheDir, ATTACHMENTS).deleteRecursively()

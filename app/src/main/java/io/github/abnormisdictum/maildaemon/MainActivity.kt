@@ -48,10 +48,16 @@ import io.github.abnormisdictum.maildaemon.ui.RulesScreen
 import io.github.abnormisdictum.maildaemon.ui.Screen
 import io.github.abnormisdictum.maildaemon.ui.ServerScreen
 import io.github.abnormisdictum.maildaemon.ui.SettingsScreen
+import io.github.abnormisdictum.maildaemon.ui.UpdateDialog
 import io.github.abnormisdictum.maildaemon.ui.isDark
 import io.github.abnormisdictum.maildaemon.ui.panesFor
 import io.github.abnormisdictum.maildaemon.ui.rememberHinge
 import io.github.abnormisdictum.maildaemon.ui.windowSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -60,6 +66,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handle(intent)
+        // As long as the app is in front, it looks for a newer version when it is time to.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { model.updates.lookWhenDue(); delay(60_000) } } }
         setContent {
             MailDaemonTheme(model.theme) {
                 // Status and navigation bar icons follow the chosen theme, not only the system's.
@@ -74,6 +82,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Root(model)
+                    UpdateDialog(model.updates)
                 }
             }
         }

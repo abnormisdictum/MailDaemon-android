@@ -64,6 +64,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val api = app.api
     val push = app.push
     val doorSwitches = app.doorSwitches
+    val updates get() = app.updates
 
     var phase by mutableStateOf<Phase>(Phase.Loading)
         private set
