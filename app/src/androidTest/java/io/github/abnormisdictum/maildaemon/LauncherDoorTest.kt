@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
-import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,7 +17,6 @@ import io.github.abnormisdictum.maildaemon.door.DoorError
 import io.github.abnormisdictum.maildaemon.door.DoorRequest
 import io.github.abnormisdictum.maildaemon.door.McpAnswer
 import io.github.abnormisdictum.maildaemon.door.McpDoor
-import io.github.abnormisdictum.maildaemon.door.OldCommands
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import mockwebserver3.Dispatcher
@@ -147,14 +145,6 @@ class LauncherDoorTest {
             assertNotNull(ParcelFileDescriptor.AutoCloseInputStream(file).use { BitmapFactory.decodeStream(it) })
         }
         assertFalse("each file is named once, and no more", answer.message.contains("fd:${answer.files.size}"))
-    }
-
-    @Test
-    fun launchersFromBeforeTheMessagesStillWork() {
-        val old = OldCommands { command, values, id -> app.doorCommands.run(command, values, setOf(DoorAbility.Read), id) }
-        fun answer(command: String, request: String) = runBlocking { old.answer(command, Bundle().apply { putString("request", request) }) }.getString("answer").orEmpty()
-        assertTrue(answer("read", """{"id":"m1"}""").contains("Hi Pat"))
-        assertTrue(answer("delete", """{"id":"m1"}""").contains(""""error":"off""""))
     }
 
     @Test

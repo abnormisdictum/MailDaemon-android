@@ -30,11 +30,8 @@ class LauncherDoor : ContentProvider() {
         if (!CallerCheck(phone.packageManager).accepts(callingPackage, Binder.getCallingUid())) {
             throw SecurityException("Only LocalAI Launcher may use this.")
         }
-        return runBlocking {
-            val app = startedApp()
-            if (method == MCP) answer(app, extras?.getString(MESSAGE).orEmpty())
-            else OldCommands { command, values, requestId -> run(app, command, values, requestId) }.answer(method, extras)
-        }
+        if (method != MCP) return Bundle.EMPTY
+        return runBlocking { answer(startedApp(), extras?.getString(MESSAGE).orEmpty()) }
     }
 
     private suspend fun answer(app: MailDaemonApp, message: String): Bundle {
