@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
+import io.github.abnormisdictum.maildaemon.BuildConfig
 import io.github.abnormisdictum.maildaemon.MailDaemonApp
 import io.github.abnormisdictum.maildaemon.data.ApiException
 import kotlinx.coroutines.Dispatchers
@@ -16,8 +17,8 @@ import kotlinx.coroutines.withContext
 /**
  * The door through which LocalAI Launcher, and no other app, can use the
  * mail. It is closed until the user turns on a switch in Settings (see
- * [DoorSwitches]), and answers only [call]: a command and its values as JSON,
- * answered as JSON.
+ * [DoorSwitches]), and answers only [call]: one message in the format of MCP,
+ * with one message back (see [McpDoor]). Only an app on this phone can call it.
  */
 class LauncherDoor : ContentProvider() {
     /** The provider's context, which Android has set before any call. */
@@ -29,24 +30,30 @@ class LauncherDoor : ContentProvider() {
         if (!CallerCheck(phone.packageManager).accepts(callingPackage, Binder.getCallingUid())) {
             throw SecurityException("Only LocalAI Launcher may use this.")
         }
-        val answer = runBlocking { answer(startedApp(), method, extras?.getString(REQUEST) ?: "{}") }
+        return runBlocking {
+            val app = startedApp()
+            if (method == MCP) answer(app, extras?.getString(MESSAGE).orEmpty())
+            else OldCommands { command, values, requestId -> run(app, command, values, requestId) }.answer(method, extras)
+        }
+    }
+
+    private suspend fun answer(app: MailDaemonApp, message: String): Bundle {
+        val answer = McpDoor(BuildConfig.VERSION_NAME, app.doorSwitches.on) { tool, values, requestId -> run(app, tool, values, requestId) }.answer(message)
         return Bundle().apply {
-            putString(ANSWER, answer.words.toString())
-            if (answer.pictures.isNotEmpty()) putParcelableArrayList(PICTURES, ArrayList(answer.pictures))
+            putString(MESSAGE, answer.message)
+            if (answer.files.isNotEmpty()) putParcelableArrayList(FILES, ArrayList(answer.files))
         }
     }
 
     /** A call can arrive while the app is still starting; its main thread is free only once it has. */
     private suspend fun startedApp(): MailDaemonApp = withContext(Dispatchers.Main) { MailDaemonApp.from(phone) }
 
-    private suspend fun answer(app: MailDaemonApp, command: String, request: String): DoorAnswer = try {
+    private suspend fun run(app: MailDaemonApp, command: String, values: DoorRequest, requestId: String): DoorAnswer = try {
         checkUnlocked()
         checkSignedIn(app)
-        app.doorCommands.run(command, DoorRequest.parse(request), app.doorSwitches.on)
-    } catch (e: DoorError) {
-        DoorAnswer(e.answer())
+        app.doorCommands.run(command, values, app.doorSwitches.on, requestId)
     } catch (e: ApiException) {
-        DoorAnswer(DoorError.of(e).answer())
+        throw DoorError.of(e)
     }
 
     private fun checkUnlocked() {
@@ -67,8 +74,8 @@ class LauncherDoor : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?) = 0
 
     companion object {
-        const val REQUEST = "request"
-        const val ANSWER = "answer"
-        const val PICTURES = "pictures"
+        const val MCP = "mcp"
+        const val MESSAGE = "message"
+        const val FILES = "files"
     }
 }

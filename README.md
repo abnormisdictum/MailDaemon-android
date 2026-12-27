@@ -130,33 +130,46 @@ and deleting. All are off at first, and go off again when you sign out or change
   does not ask again. Mail it reads goes to the AI you set up there.
 - MailDaemon itself still connects to your MailDaemon server only.
 
-The launcher calls `ContentResolver.call` on
-`content://io.github.abnormisdictum.maildaemon.launcher` with a command and,
-in the extras, its values as JSON (`request`); the result holds JSON too
-(`answer`), or `error` and `message`:
+The two apps pass each other messages in the format of
+[MCP](https://modelcontextprotocol.io/specification/2026-07-28), version
+2026-07-28, through Android itself. There is no port and no network
+connection: nothing outside the phone can reach it, and it is not an MCP
+server a computer could connect to.
 
-| Command | Values | Answer |
+The launcher finds the door by the action `io.github.abnormisdictum.TOOLS` and
+calls `ContentResolver.call` on `content://io.github.abnormisdictum.maildaemon.launcher`
+with the method `mcp` and one JSON-RPC request in the extras (`message`); the
+result holds the answer (`message`). It understands `server/discover`,
+`tools/list` (only what is switched on) and `tools/call`. The tools, defined
+in `door/MailTool`:
+
+| Tool | Values | Answer (`structuredContent`) |
 |---|---|---|
 | `accounts` | | `accounts` |
 | `folders` | `account`? | `folders` |
 | `search` | `account`? `folder`? `words`? `from`? `unreadOnly`? `since`? `until`? `limit`? (at most 20) | `mails`, `more` |
 | `read` | `id` | the mail, its text up to 20,000 characters |
 | `picture` | `id` | `count`, `cut`; and the pictures |
-| `send` | `account` `to` `cc`? `bcc`? `subject` `text` `replyTo`? `requestId` | `state`, `note` |
+| `send` | `account` `to` `cc`? `bcc`? `subject` `text` `replyTo`? | `state`, `note` |
 | `move` | `id` `folder` | `state` |
 | `delete` | `id` `alsoOnServer`? | `state` |
 
 `read` says `htmlOnly` when a mail has HTML and no plain text of its own.
 `picture` draws such a mail on the phone, scripts off, and hands it over as at
 most 5 JPEG pictures from top to bottom: open files (`ParcelFileDescriptor`)
-under `pictures` in the result, already deleted from the phone's storage.
+under `files` in the result, already deleted from the phone's storage.
 Pictures from the internet are left out unless their own switch is on, since
 loading them can tell the sender that the mail was opened.
 
-Errors are `off`, `locked`, `signed_out`, `bad_request`, `not_found`,
-`offline`, `failed`, and for `send` also `unsure`: the connection was lost and
-the mail may have gone out. A repeated `requestId` does not send again while
-the app keeps running.
+A tool that fails says why in a sentence, with a code in
+`_meta["io.github.abnormisdictum/error"]`: `off`, `locked`, `signed_out`,
+`bad_request`, `not_found`, `offline`, `failed`, and for a change also
+`unsure`: the connection was lost and it may have happened. `send`, `move` and
+`delete` need `_meta["io.github.abnormisdictum/requestId"]`; the same id again
+gives the first outcome and changes nothing, while the app keeps running.
+
+Launchers from before this format, which ask by the name of a command, still
+work for now (`door/OldCommands`).
 
 ## Spam
 

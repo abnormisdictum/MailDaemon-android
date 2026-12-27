@@ -22,18 +22,21 @@ import java.net.UnknownHostException
 
 /** What the launcher can ask for. Each command does one thing, through the app's own connection to its server. */
 class DoorCommands(private val api: Api, scope: CoroutineScope, private val drawing: MailPictures, private val mailChanged: () -> Unit) {
-    private val sendOnce = SendOnce<JsonObject>(scope)
+    private val once = Once<JsonObject>(scope)
 
-    /** Runs a command if its switch is on. Accounts and folders are needed by all of them, so any switch will do. */
-    suspend fun run(command: String, request: DoorRequest, on: Set<DoorAbility>): DoorAnswer = when (command) {
+    /**
+     * Runs a command if its switch is on. Accounts and folders are needed by all of them, so any switch will do.
+     * What changes something is done once for each [requestId].
+     */
+    suspend fun run(command: String, request: DoorRequest, on: Set<DoorAbility>, requestId: String): DoorAnswer = when (command) {
         "accounts" -> allowed(on.isNotEmpty()) { words(accounts()) }
         "folders" -> allowed(on.isNotEmpty()) { words(folders(request)) }
         "search" -> allowed(DoorAbility.Read in on) { words(search(request)) }
         "read" -> allowed(DoorAbility.Read in on) { words(read(request)) }
         "picture" -> allowed(DoorAbility.Pictures in on) { picture(request, remote = DoorAbility.RemotePictures in on) }
-        "send" -> allowed(DoorAbility.Send in on) { words(send(request)) }
-        "move" -> allowed(DoorAbility.Move in on) { words(move(request)) }
-        "delete" -> allowed(DoorAbility.Delete in on) { words(delete(request)) }
+        "send" -> allowed(DoorAbility.Send in on) { words(once.run(requestId) { send(request) }) }
+        "move" -> allowed(DoorAbility.Move in on) { words(once.run(requestId) { move(request) }) }
+        "delete" -> allowed(DoorAbility.Delete in on) { words(once.run(requestId) { delete(request) }) }
         else -> throw DoorError(DoorError.BAD_REQUEST, "MailDaemon does not know the request \"$command\".")
     }
 
@@ -75,9 +78,9 @@ class DoorCommands(private val api: Api, scope: CoroutineScope, private val draw
         return DoorAnswers.pictures(drawing.of(mailPage(mail.id, remote, scrolls = false)))
     }
 
-    private suspend fun send(r: DoorRequest): JsonObject = sendOnce.run(r.needed("requestId")) {
+    private suspend fun send(r: DoorRequest): JsonObject {
         val mail = inThread(newMail(r), r)
-        DoorAnswers.sent(deliver { api.sendMail(mail) }).also { mailChanged() }
+        return DoorAnswers.sent(surely("The connection was lost while sending. Look in the Sent folder before sending it again.") { api.sendMail(mail) }).also { mailChanged() }
     }
 
     private fun newMail(r: DoorRequest) = SendRequest(
@@ -92,22 +95,26 @@ class DoorCommands(private val api: Api, scope: CoroutineScope, private val draw
         return mail.copy(inReplyTo = original.messageId, references = "${original.references} ${original.messageId}".trim())
     }
 
-    /** A connection lost midway leaves open whether the mail went out, which the user must know. */
-    private suspend fun <T> deliver(send: suspend () -> T): T = try {
-        send()
+    /** A connection lost midway leaves open whether the change was made, which the user must know. */
+    private suspend fun <T> surely(ifUnsure: String, change: suspend () -> T): T = try {
+        change()
     } catch (e: ApiException) {
         val neverLeft = e.status != 0 || e.cause is ConnectException || e.cause is UnknownHostException
-        throw if (neverLeft) e else DoorError(DoorError.UNSURE, "The connection was lost while sending. Look in the Sent folder before sending it again.")
+        throw if (neverLeft) e else DoorError(DoorError.UNSURE, ifUnsure)
     }
 
     private suspend fun move(r: DoorRequest): JsonObject {
-        val result = api.bulk(Target.Ids(listOf(r.id("id"))), MailAction("move", mailboxId = r.id("folder")))
+        val target = Target.Ids(listOf(r.id("id")))
+        val action = MailAction("move", mailboxId = r.id("folder"))
+        val result = surely("The connection was lost. The mail may have been moved.") { api.bulk(target, action) }
         result.failed.firstOrNull()?.let { throw DoorError(DoorError.FAILED, it.reason) }
         return DoorAnswers.done.also { mailChanged() }
     }
 
     private suspend fun delete(r: DoorRequest): JsonObject {
-        api.deleteMessage(r.id("id"), fromServer = r.flag("alsoOnServer"))
+        val id = r.id("id")
+        val everywhere = r.flag("alsoOnServer")
+        surely("The connection was lost. The mail may have been deleted.") { api.deleteMessage(id, fromServer = everywhere) }
         return DoorAnswers.done.also { mailChanged() }
     }
 

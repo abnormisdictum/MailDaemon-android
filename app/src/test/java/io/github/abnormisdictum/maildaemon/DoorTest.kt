@@ -12,7 +12,7 @@ import io.github.abnormisdictum.maildaemon.door.DoorAnswers
 import io.github.abnormisdictum.maildaemon.door.DoorError
 import io.github.abnormisdictum.maildaemon.door.DoorRequest
 import io.github.abnormisdictum.maildaemon.door.MailPictures
-import io.github.abnormisdictum.maildaemon.door.SendOnce
+import io.github.abnormisdictum.maildaemon.door.Once
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,7 +98,7 @@ class DoorTest {
     @Test
     fun theSameRequestIsCarriedOutOnce() = runBlocking {
         var times = 0
-        val once = SendOnce<Int>(this)
+        val once = Once<Int>(this)
         assertEquals(listOf(1, 1, 2), listOf("a", "a", "b").map { id -> once.run(id) { ++times } })
     }
 }
