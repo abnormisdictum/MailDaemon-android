@@ -78,12 +78,12 @@ lacks a part it uses:
 
 ## Building the APK
 
-The `android` workflow lints, runs the unit tests and builds a debug and a
-release APK on every change. The APKs and their SHA-256
-sums are kept as the run's artifact for 30 days, and attached to the GitHub
-release for `v*` tags. To sign release builds, add these repository secrets
-(without them the release APK is unsigned and the debug APK is the one to
-install):
+The `ci` workflow lints, runs the tests and builds the signed release APK once
+for every pull request. It is kept under the run's artifacts for 90 days.
+Merging builds nothing: it uses that APK again, unless `main` changed in the
+meantime. To publish a release, raise `versionName` in `gradle.properties` in
+the pull request; merging it makes the tag and the GitHub release, with the
+APK and its SHA-256 sum. Signing needs these repository secrets:
 
 | Secret | Value |
 |---|---|

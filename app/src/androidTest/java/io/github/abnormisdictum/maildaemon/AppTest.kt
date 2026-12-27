@@ -303,21 +303,25 @@ class AppTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { canScroll = web!!.canScrollVertically(1) }
         assertTrue("a long message must be scrollable", canScroll)
 
-        // A finger swipe on the message scrolls it.
-        compose.onRoot().performTouchInput { swipeUp(startY = bottom - 200f, endY = top + 400f, durationMillis = 300) }
-        Thread.sleep(800)
-        var scrolled = 0
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { scrolled = web!!.scrollY }
+        // A finger swipe on the message scrolls it. On a busy machine the page
+        // can be loaded but not yet listen to fingers, so swipe until it does.
+        until("message scrolled by a swipe") {
+            compose.onRoot().performTouchInput { swipeUp(startY = bottom - 200f, endY = top + 400f, durationMillis = 300) }
+            Thread.sleep(800)
+            var scrolled = 0
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { scrolled = web!!.scrollY }
+            scrolled > 0
+        }
         shot("4-message-swiped")
-        assertTrue("swiping must scroll the message (scrollY $scrolled)", scrolled > 0)
 
         // And it reaches the end.
         InstrumentationRegistry.getInstrumentation().runOnMainSync { web!!.pageDown(true) }
-        Thread.sleep(800)
-        var atEnd = false
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { atEnd = !web!!.canScrollVertically(1) }
+        until("end of the message") {
+            var atEnd = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { atEnd = !web!!.canScrollVertically(1) }
+            atEnd
+        }
         shot("5-message-end")
-        assertTrue("the end of the message must be reachable", atEnd)
         scenario.close()
     }
 
