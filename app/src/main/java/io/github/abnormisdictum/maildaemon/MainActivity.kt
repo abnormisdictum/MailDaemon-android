@@ -48,6 +48,7 @@ import io.github.abnormisdictum.maildaemon.ui.RulesScreen
 import io.github.abnormisdictum.maildaemon.ui.Screen
 import io.github.abnormisdictum.maildaemon.ui.ServerScreen
 import io.github.abnormisdictum.maildaemon.ui.SettingsScreen
+import io.github.abnormisdictum.maildaemon.ui.UpdateDialog
 import io.github.abnormisdictum.maildaemon.ui.isDark
 import io.github.abnormisdictum.maildaemon.ui.panesFor
 import io.github.abnormisdictum.maildaemon.ui.rememberHinge
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Root(model)
+                    UpdateDialog(model.updates)
                 }
             }
         }

@@ -9,4 +9,12 @@
             <certificates src="user" />
         </trust-anchors>
     </base-config>
+    <!-- Where updates of this app come from, if the user wants them (see update/GitHub). -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>

@@ -47,6 +47,7 @@ the redirect has the code but not the secret.
 ## Network access and dependencies
 
 The app connects to one server only: the MailDaemon server chosen at setup.
+There is one exception, off until you turn it on: [updates](#updates).
 - **Every request is checked:** each request the app sends is compared with
   that server's address (scheme, host and port) and refused otherwise,
   redirects included.
@@ -54,7 +55,7 @@ The app connects to one server only: the MailDaemon server chosen at setup.
   server's proxy). The system WebView's Safe Browsing lookups and usage
   metrics are turned off.
 - **Everything is in the APK:** every library, icon and font is packaged,
-  and the app has no update checker, analytics or crash reporting.
+  and the app has no analytics or crash reporting.
 - **No Google services:** the app does not use Google Play services or
   Firebase. The build fails if a dependency brings in Google Play services,
   Firebase, Google's HTTP client or a crash reporter. CI also checks the
@@ -75,6 +76,22 @@ lacks a part it uses:
 - no browser: single sign-on says it needs one;
 - a keystore that does not work: the session is kept in memory only, and
   you sign in again after a restart.
+
+## Updates
+
+**Settings → Updates** can look for a newer version of the app once a day, or
+when you tap *Look now*. A dialog then offers it: *Update* downloads and
+installs it, *Not today* leaves you alone for a day.
+
+- **Off by default**, because it is a connection besides your server. It goes
+  to this repository's releases on GitHub (`api.github.com`, `github.com` and
+  GitHub's file storage) and nowhere else, over `https`. Nothing about you or
+  your server is sent along.
+- **Checked twice:** the APK must have the SHA-256 fingerprint GitHub gives
+  for it, and Android only installs it over the app if it is the same app,
+  signed with the same key.
+- **Android asks once** whether MailDaemon may install apps. From Android 12
+  on, a tap on *Update* is enough after that.
 
 ## Building the APK
 
@@ -182,7 +199,8 @@ server; see *Spam filter* in the MailDaemon repository.
 
 The app is a single module: `data` (API client and models), `push`
 (UnifiedPush receiver and notifications), `door`
-(what LocalAI Launcher may use), `ui` (Compose screens) and `util`.
+(what LocalAI Launcher may use), `update` (new versions of the app), `ui`
+(Compose screens) and `util`.
 `./gradlew lintDebug testDebugUnitTest assembleDebug` builds and checks it;
 `scripts/emulator-test.sh` runs the instrumented tests against a fake
 MailDaemon server on an emulator (CI does this on every change).

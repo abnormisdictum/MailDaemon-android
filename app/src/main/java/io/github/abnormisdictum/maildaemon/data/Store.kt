@@ -152,6 +152,15 @@ class AppStore(context: Context) {
         get() = prefs.getBoolean("wallpaper_colors", true)
         set(v) = prefs.edit().putBoolean("wallpaper_colors", v).apply()
 
+    /** The app looks on GitHub for newer versions of itself, and when it does so next. */
+    var updates: Boolean
+        get() = prefs.getBoolean("updates", false)
+        set(v) = prefs.edit().putBoolean("updates", v).apply()
+
+    var nextLook: Long
+        get() = prefs.getLong("next_look", 0)
+        set(v) = prefs.edit().putLong("next_look", v).apply()
+
     /** The secret of a single sign-on in progress (see Api.ssoStart). */
     var ssoVerifier: String
         get() = prefs.getString("sso_verifier", "") ?: ""

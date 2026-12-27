@@ -184,6 +184,8 @@ fun SettingsScreen(m: AppModel) {
             GroupTitle("Swiping a message")
             SwipeSettingsGroup(m.swipe) { m.changeSwipe(it) }
 
+            UpdateSettings(m)
+
             GroupTitle("About")
             Group {
                 SettingRow("MailDaemon for Android", help = "Version ${BuildConfig.VERSION_NAME}")

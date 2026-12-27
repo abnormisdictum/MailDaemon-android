@@ -4,6 +4,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- To hand an update of this app to Android, which asks the user once
+         whether this app may do so. After that, a tap on "Update" is enough:
+         Android allows that only for the app itself, never for others. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Also for Chromebooks and tablets used with a mouse and keyboard only. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -26,7 +31,7 @@
         android:theme="@style/Theme.MailDaemon"
         tools:targetApi="35">
 
-        <!-- The app talks only to the MailDaemon server: the system WebView
+        <!-- Mail pages talk only to the MailDaemon server: the system WebView
              must not look pages up at Google (Safe Browsing) or send usage
              metrics. -->
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />

@@ -90,7 +90,8 @@ configurations.configureEach {
     exclude(group = "com.google.http-client")
 }
 
-// The app talks to the MailDaemon server only. It must not contain Google
+// The app talks to the MailDaemon server, and to GitHub for its own updates if
+// the user wants them. It must not contain Google
 // Play services, Firebase, crash reporters or other libraries that talk to
 // outside servers: the build fails if one comes in through a dependency.
 val checkDependencies by tasks.registering {

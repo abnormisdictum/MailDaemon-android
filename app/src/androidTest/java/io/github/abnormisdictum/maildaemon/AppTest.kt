@@ -70,6 +70,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import io.github.abnormisdictum.maildaemon.update.GitHub
+import io.github.abnormisdictum.maildaemon.update.Installer
+import io.github.abnormisdictum.maildaemon.update.Releases
+import io.github.abnormisdictum.maildaemon.update.Updates
 import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -140,6 +144,9 @@ class AppTest {
                 requests += "${request.method} $path?${url.encodedQuery.orEmpty()}"
                 if (path == "/mail/messages/bulk") requests += "BODY " + request.body?.utf8().orEmpty()
                 return when {
+                    path == "/latest" -> json("""{"tag_name":"v9.9","assets":[{"name":"maildaemon-9.9.apk","size":6,
+                        "browser_download_url":"http://127.0.0.1:${server.port}/new.apk","digest":"sha256:${"ab".repeat(32)}"}]}""")
+                    path == "/new.apk" -> json("no apk")
                     path == "/bootstrap" -> json("""{"setup_required":false,"instance_name":"Test server","sso":false}""")
                     path == "/auth/login" -> json("""{"mfa_required":false}""", "md_session=s1; Path=/; HttpOnly")
                     path == "/me" -> json("""{"user":{"id":"u1","tenant_id":"t1","tenant_name":"Org","email":"pat@x.test","name":"Pat","role":"user"}}""")
@@ -636,6 +643,28 @@ class AppTest {
         } finally {
             becomeItselfAgain()
         }
+        scenario.close()
+    }
+
+    /** The user is asked about a new version, is left alone after a no, and a file that GitHub did not promise is never installed. */
+    @Test
+    fun offersUpdatesAndRefusesAWrongFile() {
+        val app = MailDaemonApp.from(context)
+        val github = "http://127.0.0.1:${server.port}"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.updates = Updates(app.store, app.scope, Releases("1.0", "$github/latest", github), GitHub { true }, Installer(app))
+        }
+        app.store.updates = true
+        app.store.nextLook = 0
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitFor("Version 9.9 is here")
+        shot("update")
+        compose.onNodeWithText("Update").performClick()
+        waitFor("Try again")
+        assertTrue(app.packageManager.packageInstaller.mySessions.isEmpty())
+        compose.onNodeWithText("Not today").performClick()
+        until("no question") { !isShown(hasText("Version 9.9 is here")) }
+        assertTrue(app.store.nextLook > System.currentTimeMillis() + 23 * 60 * 60_000L)
         scenario.close()
     }
 
