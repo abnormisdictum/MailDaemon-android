@@ -1,127 +1,92 @@
+# Builds each version of the code once: tested, and signed as a release APK. No debug APK is handed out.
+#
+#   Pull request:  build ─────┬── sign       unit tests, lint and the APK in one go; the emulators beside it
+#                  emulator ──┘
+#   Merge:         reuse ──────── release    takes the APK the pull request made, and builds nothing
+#
+# A merge publishes a GitHub Release when versionName in gradle.properties is new.
+# A merge only builds when no APK exists for exactly this code, for example because main changed in the meantime.
+# Keep this file's name: the version code is its run number, and a new file would start again at 1.
 name: ci
 
 on:
+  pull_request:
+    paths: &app ["**", "!.github/**", "!docs/**", "!*.md"]
   push:
     branches: [main]
-    tags: ["v*"]
-  pull_request:
+    paths: *app
   workflow_dispatch:
 
-# Least privilege: read-only unless a job asks for more.
 permissions:
   contents: read
+  actions: read # to find earlier APKs and the cache
 
+# A newer push to a pull request stops the older run. Merges never stop each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
 
 # Third-party actions are pinned to full commit SHAs (Dependabot keeps them current).
 jobs:
-  build:
+  # Looks for what the pull request already made.
+  reuse:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read # to find the pull request that was merged
+    outputs:
+      apk: ${{ steps.find.outputs.apk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: .github/scripts/wait-for-pull-request.sh
+      - id: find
+        run: echo "apk=$(.github/scripts/find-artifact.sh "$(.github/scripts/apk-name.sh)")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+  build:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.apk == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          distribution: temurin
-          java-version: "21"
-
-      # Also checks that the Gradle wrapper jar is an official one.
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-
-      - name: Version
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-          RUN_NUMBER: ${{ github.run_number }}
+          cache: gradle-cache
+      - name: Test, lint and build
+        # The run number is the version code, so a newer build always installs over an older one.
         run: |
-          if [ "$REF_TYPE" = "tag" ]; then name="${REF_NAME#v}"; else name="0.1.0-${GITHUB_SHA::8}"; fi
-          echo "MD_VERSION_NAME=$name" >> "$GITHUB_ENV"
-          echo "MD_VERSION_CODE=$RUN_NUMBER" >> "$GITHUB_ENV"
-
-      - name: Lint and unit tests
-        run: ./gradlew --no-daemon lintDebug testDebugUnitTest
-
-      # Release signing only where the secrets exist (not for pull requests
-      # from forks); without them the release APK is built unsigned. A tag
-      # is a release, so there a missing key fails the build.
-      - name: Signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.MD_KEYSTORE_BASE64 }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ] && [ "$REF_TYPE" = "tag" ]; then
-            echo "::error::Release tag without the MD_KEYSTORE_BASE64 secret: refusing to publish an unsigned APK"; exit 1
-          fi
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            umask 077
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "MD_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          fi
-
-      - name: Build
-        env:
-          MD_KEYSTORE_PASSWORD: ${{ secrets.MD_KEYSTORE_PASSWORD }}
-          MD_KEY_ALIAS: ${{ secrets.MD_KEY_ALIAS }}
-          MD_KEY_PASSWORD: ${{ secrets.MD_KEY_PASSWORD }}
-        run: |
-          ./gradlew --no-daemon assembleDebug assembleRelease
-          mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/maildaemon-$MD_VERSION_NAME-debug.apk"
-          for f in app/build/outputs/apk/release/*.apk; do
-            case "$f" in
-              *unsigned*) cp "$f" "dist/maildaemon-$MD_VERSION_NAME-release-unsigned.apk" ;;
-              *) cp "$f" "dist/maildaemon-$MD_VERSION_NAME.apk" ;;
-            esac
-          done
-          (cd dist && sha256sum *.apk > SHA256SUMS)
-
-      # Check the release APK's signature and show the certificate, so its
-      # SHA-256 digest can be compared with the one kept with the key.
-      - name: Verify release signature
-        if: env.MD_KEYSTORE_FILE != ''
-        run: |
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$bt/apksigner" verify --verbose --print-certs "dist/maildaemon-$MD_VERSION_NAME.apk"
-
-      # The app may talk to the MailDaemon server only: check the built APK
-      # for Google Play services, Firebase and other outside services, and
-      # list the permissions it asks for.
+          ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease -x lintVitalRelease -PversionCode="$GITHUB_RUN_NUMBER"
+          mv app/build/outputs/apk/release/*.apk "$(.github/scripts/apk-name.sh)"
       - name: Check the APK for outside services
-        run: |
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          "$bt/aapt2" dump permissions "$apk"
-          if "$bt/aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -iE 'com\.google\.android\.gms|firebase|c2dm|com\.google\.android\.finsky'; then
-            echo "::error::The manifest refers to Google services"; exit 1
-          fi
-          tmp=$(mktemp -d); unzip -q -o "$apk" 'classes*.dex' -d "$tmp"
-          found=$(for d in "$tmp"/classes*.dex; do "$bt/dexdump" "$d" | grep -oE "Class descriptor *: 'L[^']+'" ; done \
-            | grep -E "Lcom/google/(android/gms|firebase|android/play|android/datatransport|api/client|mlkit)/|Lio/sentry/|Lcom/bugsnag/" | sort -u || true)
-          if [ -n "$found" ]; then echo "::error::The APK contains outside services:"; echo "$found"; exit 1; fi
-          echo "No Google Play services, Firebase or other outside services in the APK."
-
-      - name: Remove signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
-
+        run: ./scripts/check-outside-services.sh maildaemon-*.apk app/build/outputs/mapping/release/mapping.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: maildaemon-android
-          path: dist/
-          if-no-files-found: error
-          retention-days: 30
+          name: unsigned
+          path: maildaemon-*.apk
+          compression-level: 0
+          retention-days: 7
+      - uses: ./.github/actions/keep
+        with:
+          cache: gradle-cache
 
   # The app on an emulator (plain AOSP, no Google services) against a fake
   # MailDaemon server: list counts and scrolling of long messages. The
   # screenshots are kept as an artifact.
   # The oldest Android the app runs on (screens only), and a current one (everything).
+  # They run the debug build, which is never handed out: R8 renames what the tests need.
   emulator:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.apk == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -138,14 +103,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: ./.github/actions/prepare
         with:
-          distribution: temurin
-          java-version: "21"
-
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache: gradle-cache
 
       - name: Enable KVM
         run: |
@@ -173,19 +133,78 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  release:
-    if: github.ref_type == 'tag'
-    needs: build
+  # The only job that sees the signing key. It runs none of the project's code and no Gradle plugin.
+  # It waits for the emulators, so a signed APK is always a tested one.
+  # Pull requests from forks and from Dependabot don't get the key; theirs is built and signed after the merge.
+  sign:
+    needs: [build, emulator]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.emulator.result == 'success' && !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # attach the APKs to the release
+    timeout-minutes: 10
+    outputs:
+      apk: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: maildaemon-android
-          path: dist
-
-      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+          name: unsigned
+      - name: Sign
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MD_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.MD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MD_KEY_PASSWORD }}
+          # The certificate of every release so far. With another one, the APK could not update the app,
+          # and the launcher would not trust it.
+          CERTIFICATE: aff9f629f19d9c9822a4b7e32c0807a56ca61b7ddc33a1d8680a1f08db3720dd
+          JDK_JAVA_OPTIONS: --enable-native-access=ALL-UNNAMED # apksigner loads a library of its own
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Add the repository secrets MD_KEYSTORE_BASE64, MD_KEYSTORE_PASSWORD, MD_KEY_ALIAS and MD_KEY_PASSWORD, then run this job again."
+            exit 1
+          fi
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner"
+          trap 'rm -f "$RUNNER_TEMP/key.jks"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/key.jks"
+          for apk in *.apk; do
+            "$apksigner" sign --v4-signing-enabled false --ks "$RUNNER_TEMP/key.jks" --ks-pass env:KEYSTORE_PASSWORD \
+              --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD "$apk"
+            if ! "$apksigner" verify --print-certs "$apk" | grep "$CERTIFICATE"; then
+              echo "::error::This is not the key of the earlier releases, so $apk could not update them."
+              exit 1
+            fi
+          done
+          echo "apk=$(ls *.apk)" >> "$GITHUB_OUTPUT"
+      # Not zipped, so that a phone can download and open it directly.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
-          files: dist/*
-          fail_on_unmatched_files: true
+          path: ${{ steps.sign.outputs.apk }}
+          archive: false
+
+  release:
+    needs: [reuse, sign]
+    if: ${{ !cancelled() && github.event_name == 'push' && (needs.reuse.outputs.apk || needs.sign.outputs.apk) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to publish the GitHub Release
+      actions: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      ARTIFACTS: ${{ needs.reuse.outputs.apk || needs.sign.outputs.apk }}
+    steps:
+      - name: Publish, if this version is new
+        run: |
+          for id in $ARTIFACTS; do
+            name=$(gh api "repos/$GH_REPO/actions/artifacts/$id" --jq .name)
+            version=$(echo "$name" | sed -E 's/^maildaemon-(.*)-[0-9a-f]{12}\.apk$/\1/')
+            if gh release view "v$version" > /dev/null 2>&1; then
+              echo "::notice::Version $version is already published. Raise versionName in gradle.properties to publish the next one."
+              exit 0
+            fi
+            # The published name leaves out the fingerprint.
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$(echo "$name" | sed -E 's/-[0-9a-f]{12}//')"
+          done
+          sha256sum *.apk > SHA256SUMS
+          gh release create "v$version" *.apk SHA256SUMS --target "$GITHUB_SHA" --title "v$version" --generate-notes

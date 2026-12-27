@@ -6,15 +6,14 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Release signing comes from the environment (CI secrets) or from
-// keystore.properties next to this file; without either, release builds
-// are left unsigned and the debug build is the one to install.
+// Release signing for builds on your own computer comes from
+// keystore.properties in the main folder; without it, release builds are left
+// unsigned. GitHub signs its builds itself, in a job of its own.
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-fun signingValue(env: String, prop: String): String? = System.getenv(env)?.takeIf { it.isNotBlank() } ?: keystoreProps.getProperty(prop)
-val storeFilePath = signingValue("MD_KEYSTORE_FILE", "storeFile")
+val storeFilePath: String? = keystoreProps.getProperty("storeFile")
 
 android {
     namespace = "io.github.abnormisdictum.maildaemon"
@@ -27,8 +26,8 @@ android {
         applicationId = "io.github.abnormisdictum.maildaemon"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("MD_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("MD_VERSION_NAME") ?: "0.1.0-dev"
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("versionName").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -46,9 +45,9 @@ android {
         if (storeFilePath != null) {
             create("release") {
                 storeFile = file(storeFilePath)
-                storePassword = signingValue("MD_KEYSTORE_PASSWORD", "storePassword")
-                keyAlias = signingValue("MD_KEY_ALIAS", "keyAlias")
-                keyPassword = signingValue("MD_KEY_PASSWORD", "keyPassword")
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
             }
         }
     }

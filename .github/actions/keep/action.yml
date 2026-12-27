@@ -1,0 +1,30 @@
+# Keeps Gradle, libraries and build results for later builds.
+# It takes a while to pack, so it is renewed only when the build files changed, and once a week.
+name: Keep the cache
+description: Uploads what later builds can start from
+inputs:
+  cache:
+    description: Name of the cache
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Pack the cache, if it is out of date
+      id: pack
+      shell: bash
+      env:
+        CACHE: ${{ inputs.cache }}
+        BUILD_FILES: ${{ hashFiles('gradle/**', '**/*.gradle.kts') }}
+      run: |
+        state="$BUILD_FILES $(date +%G-%V)"
+        if [ "$(cat ~/.gradle/caches/state 2> /dev/null)" != "$state" ]; then
+          echo "$state" > ~/.gradle/caches/state
+          tar --zstd -c -C ~ .gradle/caches .gradle/wrapper > "$CACHE.tar.zst"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+        fi
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.pack.outputs.changed
+      with:
+        path: ${{ inputs.cache }}.tar.zst
+        archive: false
