@@ -132,10 +132,10 @@ Android shows at most three buttons of its own, as plain text, and only when
 the notification is opened. That is why SPAM is part of the notification
 itself.
 
-## LocalAI Launcher
+## Alfodr Launcher
 
-[LocalAI Launcher](https://github.com/abnormisdictum/LocalAI-Android-Launcher)
-can use your mail on the phone, if you let it: **Settings → LocalAI
+[Alfodr Launcher](https://github.com/abnormisdictum/Alfodr-Launcher)
+can use your mail on the phone, if you let it: **Settings → Alfodr
 Launcher** has a switch each for reading, pictures of emails, sending, moving
 and deleting. All are off at first, and go off again when you sign out or change servers.
 
@@ -197,7 +197,7 @@ server; see *Spam filter* in the MailDaemon repository.
 
 The app is a single module: `data` (API client and models), `push`
 (UnifiedPush receiver and notifications), `door`
-(what LocalAI Launcher may use), `update` (new versions of the app), `ui`
+(what Alfodr Launcher may use), `update` (new versions of the app), `ui`
 (Compose screens) and `util`.
 `./gradlew lintDebug testDebugUnitTest assembleDebug` builds and checks it;
 `scripts/emulator-test.sh` runs the instrumented tests against a fake

@@ -19,7 +19,7 @@ class CallerCheck(
     private companion object {
         const val LAUNCHER = "app.locallauncher"
 
-        /** SHA-256 of the certificate LocalAI Launcher's releases are signed with. */
+        /** SHA-256 of the certificate Alfodr Launcher's releases are signed with. */
         const val LAUNCHER_CERTIFICATE = "91296253c8e1e4d199cb0b6599f374c5808684ca105f7a962e457dcb05bc2057"
     }
 }
