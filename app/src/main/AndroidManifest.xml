@@ -13,7 +13,7 @@
     <!-- Also for Chromebooks and tablets used with a mouse and keyboard only. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- To check that the app at the door is LocalAI Launcher (see door/CallerCheck). -->
+    <!-- To check that the app at the door is Alfodr Launcher (see door/CallerCheck). -->
     <queries>
         <package android:name="app.locallauncher" />
     </queries>
@@ -81,7 +81,7 @@
             android:taskAffinity=""
             android:theme="@style/Theme.MailDaemon.Dialog" />
 
-        <!-- The door for LocalAI Launcher. Disabled until the user turns a
+        <!-- The door for Alfodr Launcher. Disabled until the user turns a
              switch on in Settings; it checks the caller's signing key itself,
              as the launcher is signed with another key than this app. -->
         <provider

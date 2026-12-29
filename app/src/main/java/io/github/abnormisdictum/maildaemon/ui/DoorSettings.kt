@@ -8,16 +8,16 @@ import androidx.compose.runtime.setValue
 import io.github.abnormisdictum.maildaemon.door.DoorAbility
 import io.github.abnormisdictum.maildaemon.door.DoorSwitches
 
-/** Settings → LocalAI Launcher: what that app may do with the mail, one switch each. */
+/** Settings → Alfodr Launcher: what that app may do with the mail, one switch each. */
 @Composable
 fun DoorSettings(switches: DoorSwitches) {
     if (!DoorSwitches.supported) return
     var on by remember { mutableStateOf(switches.on) }
-    GroupTitle("LocalAI Launcher")
+    GroupTitle("Alfodr Launcher")
     Group {
         SettingRow(
             "Let the launcher use your mail",
-            help = "All off until you choose. Only LocalAI Launcher can use this, and only while the phone is unlocked.",
+            help = "All off until you choose. Only Alfodr Launcher can use this, and only while the phone is unlocked.",
         )
         DoorAbility.entries.forEach { ability ->
             SwitchRow(ability.title, ability.help, ability in on, enabled = ability.possible(on)) {

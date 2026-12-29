@@ -41,7 +41,7 @@ class DoorCommands(private val api: Api, scope: CoroutineScope, private val draw
     }
 
     private suspend fun allowed(yes: Boolean, work: suspend () -> DoorAnswer): DoorAnswer =
-        if (yes) work() else throw DoorError(DoorError.OFF, "This is turned off in MailDaemon, under Settings, LocalAI Launcher.")
+        if (yes) work() else throw DoorError(DoorError.OFF, "This is turned off in MailDaemon, under Settings, Alfodr Launcher.")
 
     private fun words(answer: JsonObject) = DoorAnswer(answer)
 

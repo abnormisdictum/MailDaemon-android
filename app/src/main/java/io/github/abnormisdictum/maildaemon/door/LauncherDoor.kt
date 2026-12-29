@@ -15,7 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /**
- * The door through which LocalAI Launcher, and no other app, can use the
+ * The door through which Alfodr Launcher, and no other app, can use the
  * mail. It is closed until the user turns on a switch in Settings (see
  * [DoorSwitches]), and answers only [call]: one message in the format of MCP,
  * with one message back (see [McpDoor]). Only an app on this phone can call it.
@@ -28,7 +28,7 @@ class LauncherDoor : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         if (!CallerCheck(phone.packageManager).accepts(callingPackage, Binder.getCallingUid())) {
-            throw SecurityException("Only LocalAI Launcher may use this.")
+            throw SecurityException("Only Alfodr Launcher may use this.")
         }
         if (method != MCP) return Bundle.EMPTY
         return runBlocking { answer(startedApp(), extras?.getString(MESSAGE).orEmpty()) }

@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The door for LocalAI Launcher: who gets in, when, and what each command does on a fake server. */
+/** The door for Alfodr Launcher: who gets in, when, and what each command does on a fake server. */
 @RunWith(AndroidJUnit4::class)
 class LauncherDoorTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext

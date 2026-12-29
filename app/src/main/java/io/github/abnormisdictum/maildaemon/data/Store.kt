@@ -44,7 +44,7 @@ class AppStore(context: Context) {
         get() = prefs.getBoolean("push_wanted", false)
         set(v) = prefs.edit().putBoolean("push_wanted", v).apply()
 
-    /** What LocalAI Launcher may do (DoorAbility keys): nothing until the user says so. */
+    /** What Alfodr Launcher may do (DoorAbility keys): nothing until the user says so. */
     var launcherAbilities: Set<String>
         get() = prefs.getStringSet("launcher_abilities", emptySet())?.toSet() ?: emptySet()
         set(v) = prefs.edit().putStringSet("launcher_abilities", v).apply()
