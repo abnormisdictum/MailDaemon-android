@@ -134,19 +134,27 @@ itself.
 
 ## Alfodr Launcher
 
-[Alfodr Launcher](https://github.com/abnormisdictum/Alfodr-Launcher)
-can use your mail on the phone, if you let it: **Settings → Alfodr
-Launcher** has a switch each for reading, pictures of emails, sending, moving
-and deleting. All are off at first, and go off again when you sign out or change servers.
+[Alfodr Launcher](https://github.com/abnormisdictum/Alfodr-Launcher) and its
+assistant can use your mail on the phone, if you let them: **Settings →
+Alfodr Launcher** has a switch each for reading, pictures of emails, sending,
+moving and deleting. All are off at first, and go off again when you sign out
+or change servers. *Let AI use your mail* turns everything off at once and
+keeps the positions of the others.
 
-- **Closed by default:** while all switches are off, Android offers the door
+- **Closed by default:** while everything is off, Android offers the door
   (a content provider, `door/LauncherDoor`) to no app at all.
 - **One app only:** each call is checked against the launcher's package name
   and the certificate its releases are signed with. This needs Android 9.
 - **Only while the phone is unlocked.**
-- **The launcher asks you** before sending, moving or deleting; MailDaemon
-  does not ask again. Mail it reads goes to the AI you set up there.
-- MailDaemon itself still connects to your MailDaemon server only.
+- **MailDaemon asks you** before it sends, moves or deletes anything, every
+  time. The launcher shows or speaks the question and brings back your answer;
+  the assistant sees neither. Before the assistant reads, you are asked once
+  per chat, every time or never, as you choose.
+- **What it did** lists what was asked, what you answered and what came of it.
+  The list stays on the phone for 30 days and goes when you sign out.
+- **Login codes** in a mail are hidden from the assistant.
+- MailDaemon itself still connects to your MailDaemon server only. Mail the
+  assistant reads goes to the AI you set up in the launcher.
 
 The two apps pass each other messages in the format of
 [MCP](https://modelcontextprotocol.io/specification/2026-07-28), version
@@ -158,33 +166,50 @@ The launcher finds the door by the action `io.github.abnormisdictum.TOOLS` and
 calls `ContentResolver.call` on `content://io.github.abnormisdictum.maildaemon.launcher`
 with the method `mcp` and one JSON-RPC request in the extras (`message`); the
 result holds the answer (`message`). It understands `server/discover`,
-`tools/list` (only what is switched on) and `tools/call`. The tools, defined
-in `door/MailTool`:
+`tools/list` (only what is switched on), `tools/call` and
+`subscriptions/listen`. The tools for the assistant, defined in
+`door/MailTool`:
 
-| Tool | Values | Answer (`structuredContent`) |
-|---|---|---|
-| `accounts` | | `accounts` |
-| `folders` | `account`? | `folders` |
-| `search` | `account`? `folder`? `words`? `from`? `unreadOnly`? `since`? `until`? `limit`? (at most 20) | `mails`, `more` |
-| `read` | `id` | the mail, its text up to 20,000 characters |
-| `picture` | `id` | `count`, `cut`; and the pictures |
-| `send` | `account` `to` `cc`? `bcc`? `subject` `text` `replyTo`? | `state`, `note` |
-| `move` | `id` `folder` | `state` |
-| `delete` | `id` `alsoOnServer`? | `state` |
+| Tool | Values |
+|---|---|
+| `mail_accounts` | |
+| `mail_folders` | `account`? |
+| `search_mail` | `words`? `from`? `account`? `unread`? `since`? (at most 20 mails) |
+| `read_mail` | `id` (the text up to 20,000 characters) |
+| `see_mail` | `id` |
+| `send_mail` | `to` `subject` `message` `cc`? `bcc`? `account`? |
+| `reply_to_mail` | `id` `message` |
+| `move_mail` | `id` `folder` |
+| `delete_mail` | `id` `everywhere`? |
 
-`read` says `htmlOnly` when a mail has HTML and no plain text of its own.
-`picture` draws such a mail on the phone, scripts off, and hands it over as at
+`read_mail` says `htmlOnly` when a mail has HTML and no plain text of its own.
+`see_mail` draws such a mail on the phone, scripts off, and hands it over as at
 most 5 JPEG pictures from top to bottom: open files (`ParcelFileDescriptor`)
 under `files` in the result, already deleted from the phone's storage.
 Pictures from the internet are left out unless their own switch is on, since
 loading them can tell the sender that the mail was opened.
 
+**The question** is MCP's own: the first `tools/call` changes nothing and is
+answered with `input_required` and an elicitation, under a new random code.
+The launcher sends the same call again with the user's answer under that code
+in `inputResponses`. A code works once, for 5 minutes, for the same tool and
+values, and only while the question would still be the same.
+
+**When the switches change** and the launcher asked to hear of it, it gets
+`notifications/tools/list_changed` through its own door, after its signing
+certificate was checked.
+
+**Older launchers** ask the user themselves. They use the tools `accounts`,
+`folders`, `search`, `read`, `picture`, `send`, `move` and `delete`, marked
+`use: launcher`, and send no `elicitation` capability but a mark for each yes,
+`_meta["io.github.abnormisdictum/requestId"]`. The same mark again gives the
+first outcome and changes nothing, while the app keeps running.
+
 A tool that fails says why in a sentence, with a code in
-`_meta["io.github.abnormisdictum/error"]`: `off`, `locked`, `signed_out`,
+`_meta["io.github.abnormisdictum/error"]`: `off` ("Access denied"),
+`declined`, `no_answer`, `expired`, `changed`, `locked`, `signed_out`,
 `bad_request`, `not_found`, `offline`, `failed`, and for a change also
-`unsure`: the connection was lost and it may have happened. `send`, `move` and
-`delete` need `_meta["io.github.abnormisdictum/requestId"]`; the same id again
-gives the first outcome and changes nothing, while the app keeps running.
+`unsure`: the connection was lost and it may have happened.
 
 ## Spam
 

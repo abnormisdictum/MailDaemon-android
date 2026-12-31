@@ -2,20 +2,25 @@ package io.github.abnormisdictum.maildaemon.door
 
 import android.os.ParcelFileDescriptor
 import io.github.abnormisdictum.maildaemon.data.jsonOf
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** The answer to one message: its text, and open files that travel beside it. */
-class McpAnswer(val message: String, val files: List<ParcelFileDescriptor> = emptyList())
+/** The answer to one message: its text, or null when it needs none, and open files that travel beside it. */
+class McpAnswer(val message: String?, val files: List<ParcelFileDescriptor> = emptyList())
 
 /**
  * Answers messages in the format of MCP, handed from app to app on this
- * phone. It only reads and writes messages: [run] does the work of a tool.
+ * phone. It only reads and writes messages: [run] does the work of a tool, or
+ * says what the user must be asked first. [listen] is told who wants to hear
+ * when the tools change; null is nobody any more.
  */
 class McpDoor(
     private val appVersion: String,
     private val on: Set<DoorAbility>,
-    private val run: suspend (tool: String, values: DoorRequest, requestId: String) -> DoorAnswer,
+    private val listening: () -> Listening?,
+    private val listen: (Listening?) -> Unit,
+    private val run: suspend (Asked) -> Reply,
 ) {
     suspend fun answer(message: String): McpAnswer {
         var asked: JsonElement? = null
@@ -31,31 +36,58 @@ class McpDoor(
     }
 
     private suspend fun result(asked: JsonElement, request: McpRequest): McpAnswer {
+        if (request.isNotice) return heeded(request)
         request.checkVersion()
         return when (request.method) {
             "server/discover" -> McpAnswer(reply(asked, discovered))
             "tools/list" -> McpAnswer(reply(asked, listed()))
             "tools/call" -> called(asked, request)
+            "subscriptions/listen" -> listened(asked, request)
             else -> throw McpError(McpError.UNKNOWN_METHOD, "MailDaemon does not know the request \"${request.method}\".")
         }
     }
 
     private val notKept = mapOf("ttlMs" to 0, "cacheScope" to "private")
 
-    private val discovered = mapOf("supportedVersions" to listOf(McpRequest.VERSION), "capabilities" to mapOf("tools" to emptyMap<String, Any>())) + notKept
+    private val discovered = mapOf("supportedVersions" to listOf(McpRequest.VERSION), "capabilities" to mapOf("tools" to mapOf("listChanged" to true))) + notKept
 
-    private fun listed() = mapOf("tools" to MailTool.entries.filter { it.isOn(on) }.map { it.described() }) + notKept
+    /** `asks` says that this app asks the user itself. */
+    private fun listed() = mapOf("tools" to described(on), "_meta" to mapOf("$OURS/asks" to true)) + notKept
 
     private suspend fun called(asked: JsonElement, request: McpRequest): McpAnswer {
         val tool = MailTool.named(request.toolName) ?: throw McpError(McpError.BAD_PARAMS, "MailDaemon has no tool \"${request.toolName}\".")
-        if (!tool.readOnly && request.requestId.isEmpty()) throw McpError(McpError.BAD_PARAMS, "The request id is missing in \"_meta\".")
-        return try {
-            tool.check(request.arguments)
-            val answer = run(tool.key, DoorRequest(request.arguments), request.requestId)
-            McpAnswer(succeeded(asked, tool, answer), answer.pictures)
-        } catch (e: DoorError) {
-            McpAnswer(reply(asked, failed(e)))
+        return when (val reply = run(Asked(tool, request.arguments, consent(tool, request), request.chat))) {
+            is DoorAnswer -> McpAnswer(succeeded(asked, tool, reply), reply.pictures)
+            is DoorError -> McpAnswer(reply(asked, failed(reply)))
+            is Question -> McpAnswer(reply(asked, question(reply)).takeIf { it.length <= MAX_MESSAGE } ?: reply(asked, failed(DoorError(DoorError.BAD_REQUEST, "This is too long to ask the user about."))))
         }
+    }
+
+    /** A launcher that can't pass a question on has asked the user itself, and marks each yes. */
+    private fun consent(tool: MailTool, request: McpRequest): Consent = when {
+        request.canAsk -> request.answered ?: Consent.Missing
+        tool.readOnly -> Consent.Given("")
+        request.requestId.isNotEmpty() -> Consent.Given(request.requestId)
+        else -> throw McpError(McpError.CANNOT_ASK, "${tool.key} needs the user's yes, so the client must support elicitation.", jsonOf("requiredCapabilities" to mapOf("elicitation" to mapOf("form" to emptyMap<String, Any>()))))
+    }
+
+    /** The code is the key of the question, and an empty form means that only yes or no is asked. */
+    private fun question(q: Question): Map<String, Any> {
+        val form = mapOf("mode" to "form", "message" to q.text, "requestedSchema" to mapOf("type" to "object", "properties" to emptyMap<String, Any>()))
+        return mapOf("resultType" to "input_required", "inputRequests" to mapOf(q.code to mapOf("method" to "elicitation/create", "params" to form)))
+    }
+
+    /** Remembers that the launcher listens, and says for what. This takes the place of what it wanted before. */
+    private fun listened(asked: JsonElement, request: McpRequest): McpAnswer {
+        val now = Listening(McpRequest.id(asked).toString(), request.wantsTools)
+        listen(now)
+        return McpAnswer(notice(now, "subscriptions/acknowledged", "notifications" to mapOf("toolsListChanged" to now.ofTools)))
+    }
+
+    /** The launcher takes back that it listens. Nothing else it lets this app know matters here. */
+    private fun heeded(request: McpRequest): McpAnswer {
+        if (request.method == "notifications/cancelled" && request.takenBack == listening()?.id) listen(null)
+        return McpAnswer(null)
     }
 
     private fun succeeded(asked: JsonElement, tool: MailTool, answer: DoorAnswer): String = Shorten.toFit(answer.words, MAX_MESSAGE) { words ->
@@ -63,7 +95,7 @@ class McpDoor(
     }
 
     private fun failed(e: DoorError) =
-        mapOf("isError" to true, "content" to listOf(sentence(e.message.orEmpty())), "_meta" to mapOf("io.github.abnormisdictum/error" to e.code))
+        mapOf("isError" to true, "content" to listOf(sentence(e.message.orEmpty())), "_meta" to mapOf("$OURS/error" to e.code))
 
     private fun sentence(text: String) = mapOf("type" to "text", "text" to text)
 
@@ -88,5 +120,19 @@ class McpDoor(
     companion object {
         /** Both ways: a call between apps holds under 1 MB, for all that are under way together. */
         const val MAX_MESSAGE = 100_000
+        private const val OURS = "io.github.abnormisdictum"
+
+        private fun described(on: Set<DoorAbility>) = MailTool.entries.filter { it.isOn(on) }.map { it.described() }
+
+        /** All the launcher can have done while [on], to be compared. */
+        fun offer(on: Set<DoorAbility>): String = described(on).toString()
+
+        /** The message that other tools can be had than before. */
+        fun toolsChanged(to: Listening): String = notice(to, "tools/list_changed")
+
+        private fun notice(to: Listening, what: String, vararg params: Pair<String, Any?>): String {
+            val meta = mapOf("io.modelcontextprotocol/subscriptionId" to Json.parseToJsonElement(to.id))
+            return jsonOf("jsonrpc" to "2.0", "method" to "notifications/$what", "params" to mapOf("_meta" to meta, *params)).toString()
+        }
     }
 }

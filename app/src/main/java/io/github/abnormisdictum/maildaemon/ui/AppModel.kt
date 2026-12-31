@@ -40,6 +40,7 @@ sealed interface Screen {
     data object Rules : Screen
     data class RuleEdit(val rule: Rule) : Screen
     data object Settings : Screen
+    data object Deeds : Screen
 }
 
 enum class ComposeMode { New, Reply, ReplyAll, Forward }
@@ -64,6 +65,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val api = app.api
     val push = app.push
     val doorSwitches = app.doorSwitches
+    val diary = app.diary
     val updates get() = app.updates
 
     var phase by mutableStateOf<Phase>(Phase.Loading)
@@ -230,7 +232,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             if (old != url) {
                 store.signOut()
-                app.doorSwitches.allOff()
+                app.forgetLauncher()
             }
             if (bootstrap.setupRequired) {
                 store.serverUrl = old
@@ -302,7 +304,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signOut() {
-        app.doorSwitches.allOff()
+        app.forgetLauncher()
         viewModelScope.launch {
             push.forget()
             try {

@@ -14,6 +14,12 @@ class CallerCheck(
         Build.VERSION.SDK_INT >= 28 && caller == name &&
             packages.hasSigningCertificate(uid, bytes(certificate), PackageManager.CERT_INPUT_SHA256)
 
+    /** Whether the [door] of another app, by its authority, is the launcher's. */
+    @Suppress("DEPRECATION") // The new way is for Android 13 and later, and does the same.
+    fun owns(door: String): Boolean =
+        Build.VERSION.SDK_INT >= 28 && packages.resolveContentProvider(door, 0)?.packageName == name &&
+            packages.hasSigningCertificate(name, bytes(certificate), PackageManager.CERT_INPUT_SHA256)
+
     private fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     private companion object {

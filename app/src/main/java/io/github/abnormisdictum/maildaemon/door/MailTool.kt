@@ -24,14 +24,19 @@ private val mail = arrayOf(
 
 private val state = thing("state" to text("done"))
 
+private val yesOrNo = listOf("yes", "no")
+private fun choice(about: String): Shape = mapOf("type" to "string", "description" to about, "enum" to yesOrNo)
+
 /**
- * The tools the launcher is offered: how each is described to it, and the
- * sentence that goes with an answer. [DoorCommands] does their work, under
- * the same names.
+ * The tools the launcher is offered: how each is described, and the sentence
+ * that goes with an answer. [DoorCommands] plans their work. The first eight
+ * are for launchers that ask the user themselves ([forLauncher]); the others
+ * are for the assistant.
  */
 enum class MailTool(
-    val key: String, private val title: String, private val help: String, private val fields: Map<String, Shape>, private val needed: List<String>,
-    private val answer: Shape, private val ability: DoorAbility?, val readOnly: Boolean, private val overwrites: Boolean, val say: (JsonObject) -> String,
+    val key: String, val title: String, private val help: String, private val fields: Map<String, Shape>, private val needed: List<String>,
+    private val answer: Shape?, private val ability: DoorAbility?, val readOnly: Boolean, private val overwrites: Boolean, val say: (JsonObject) -> String,
+    private val forLauncher: Boolean = true,
 ) {
     Accounts(
         "accounts", "Mail accounts", "Lists the mail accounts.", emptyMap(), emptyList(),
@@ -91,6 +96,45 @@ enum class MailTool(
         mapOf("id" to text("id from search"), "alsoOnServer" to flag("on the mail server too, not only in MailDaemon")), listOf("id"),
         state, DoorAbility.Delete, readOnly = false, overwrites = true, { "The mail is deleted." },
     ),
+
+    MailAccounts("mail_accounts", "See your mail accounts", "Lists the mail accounts.", emptyMap(), emptyList(), null, null, true, false, Accounts.say, false),
+    MailFolders(
+        "mail_folders", "See your mail folders", "Lists the mail folders.", mapOf("account" to text("id or address, only if named")), emptyList(),
+        null, null, true, false, Folders.say, false,
+    ),
+    SearchMail(
+        "search_mail", "Search your mail", "List or search mail, newest first. Then use read_mail.",
+        mapOf(
+            "words" to text("words in the mail"), "from" to text("the sender"), "account" to text("id or address, only if named"),
+            "unread" to choice("yes for unread only"), "since" to text("first day, as 2026-12-27 or yesterday"),
+        ),
+        emptyList(), null, DoorAbility.Read, true, false, Search.say, false,
+    ),
+    ReadMail("read_mail", "Read a mail", "Read a whole mail.", mapOf("id" to text("id from search_mail")), listOf("id"), null, DoorAbility.Read, true, false, Read.say, false),
+    SeeMail(
+        "see_mail", "See pictures of a mail", "See how a mail looks, if read_mail says htmlOnly.", mapOf("id" to text("id from search_mail")), listOf("id"),
+        null, DoorAbility.Pictures, true, false, Picture.say, false,
+    ),
+    SendMail(
+        "send_mail", "Send a mail", "Send an email.",
+        mapOf(
+            "to" to text("email addresses, with commas"), "subject" to text("the subject"), "message" to text("exact words"),
+            "cc" to text("email addresses"), "bcc" to text("email addresses"), "account" to text("to send from, only if named"),
+        ),
+        listOf("to", "subject", "message"), null, DoorAbility.Send, false, false, Send.say, false,
+    ),
+    ReplyToMail(
+        "reply_to_mail", "Reply to a mail", "Reply to the sender of a mail.", mapOf("id" to text("id from search_mail"), "message" to text("exact words")),
+        listOf("id", "message"), null, DoorAbility.Send, false, false, Send.say, false,
+    ),
+    MoveMail(
+        "move_mail", "Move a mail", "Move a mail to a folder.", mapOf("id" to text("id from search_mail"), "folder" to text("name or id from mail_folders")),
+        listOf("id", "folder"), null, DoorAbility.Move, false, false, Move.say, false,
+    ),
+    DeleteMail(
+        "delete_mail", "Delete a mail", "Delete a mail.", mapOf("id" to text("id from search_mail"), "everywhere" to choice("yes to delete it on the server too")),
+        listOf("id"), null, DoorAbility.Delete, false, true, Delete.say, false,
+    ),
     ;
 
     /** Accounts and folders are needed by all abilities, so any switch will do. */
@@ -102,12 +146,13 @@ enum class MailTool(
         if (unknown.isNotEmpty()) throw DoorError(DoorError.BAD_REQUEST, "\"${unknown.first()}\" is not a value of \"$key\".")
     }
 
-    fun described(): JsonObject = jsonOf(
-        "name" to key, "title" to title, "description" to help,
-        "inputSchema" to mapOf("type" to "object", "properties" to fields, "required" to needed, "additionalProperties" to false),
-        "outputSchema" to answer,
-        "annotations" to mapOf("readOnlyHint" to readOnly, "destructiveHint" to overwrites, "openWorldHint" to (this == Send)),
-        "_meta" to mapOf("io.github.abnormisdictum/part" to "mail", "io.github.abnormisdictum/use" to "launcher"),
+    fun described(): JsonObject = JsonObject(
+        jsonOf(
+            "name" to key, "title" to title, "description" to help,
+            "inputSchema" to mapOf("type" to "object", "properties" to fields, "required" to needed, "additionalProperties" to false),
+            "annotations" to mapOf("readOnlyHint" to readOnly, "destructiveHint" to overwrites, "openWorldHint" to (ability == DoorAbility.Send)),
+            "_meta" to mapOf("io.github.abnormisdictum/part" to "mail") + if (forLauncher) mapOf("io.github.abnormisdictum/use" to "launcher") else emptyMap(),
+        ) + if (answer != null) jsonOf("outputSchema" to answer) else emptyMap(),
     )
 
     companion object {

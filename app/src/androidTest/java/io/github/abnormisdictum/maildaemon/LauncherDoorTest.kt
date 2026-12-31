@@ -14,11 +14,12 @@ import io.github.abnormisdictum.maildaemon.data.str
 import io.github.abnormisdictum.maildaemon.door.CallerCheck
 import io.github.abnormisdictum.maildaemon.door.DoorAbility
 import io.github.abnormisdictum.maildaemon.door.DoorError
-import io.github.abnormisdictum.maildaemon.door.DoorRequest
 import io.github.abnormisdictum.maildaemon.door.McpAnswer
 import io.github.abnormisdictum.maildaemon.door.McpDoor
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -28,7 +29,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -73,9 +73,10 @@ class LauncherDoorTest {
         path == "/mail/send" && losesTheConnection -> MockResponse.Builder().onResponseStart(SocketEffect.ShutdownConnection).build()
         path == "/mail/send" -> json("""{"ok":true,"saved_in":"Sent"}""")
         path == "/mail/accounts" -> json("""[{"id":"a1","name":"Work","email":"work@x.test"}]""")
+        path == "/mail/mailboxes" -> json("""[{"id":"b3","account_id":"a1","name":"Archive"}]""")
         path == "/mail/messages/bulk" -> json("""{"done":1,"failed":[]}""")
         path == "/mail/messages" -> json("""{"messages":[{"id":"m1","account_id":"a1","subject":"Hello","from_address":"anna@x.test"}],"next":"n","total":30}""")
-        path == "/mail/messages/m1" && method == "GET" -> json("""{"id":"m1","message_id":"<1@x>","references":"<0@x>","text_body":"Hi Pat"}""")
+        path == "/mail/messages/m1" && method == "GET" -> json("""{"id":"m1","account_id":"a1","message_id":"<1@x>","references":"<0@x>","text_body":"Hi Pat"}""")
         path == "/mail/messages/m1" -> json("{}")
         path == "/mail/messages/m2" -> json("""{"id":"m2","text_body":"  ","view":{"format":"html"}}""")
         path == "/mail/messages/m3" -> json("""{"id":"m3","text_body":"Sale","view":{"format":"html"},"parts":[{"id":"p1","content_type":"text/html"}]}""")
@@ -93,35 +94,50 @@ class LauncherDoorTest {
 
     private fun requestId() = UUID.randomUUID().toString()
 
-    /** A message as the launcher sends it, answered as at the door once the caller is known. */
-    private fun ask(method: String, params: String, vararg on: DoorAbility): McpAnswer {
-        val meta = """"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.github.abnormisdictum/requestId":"yes-1"}"""
-        val door = McpDoor("1", on.toSet()) { tool, values, id -> app.doorCommands.run(tool, values, on.toSet(), id) }
-        return runBlocking { door.answer("""{"jsonrpc":"2.0","id":1,"method":"$method","params":{$params$meta}}""") }
+    /** A message as a launcher sends it that asked the user itself, answered as at the door once the caller is known. */
+    private fun ask(tool: String, values: String, vararg on: DoorAbility, once: String = requestId()): McpAnswer {
+        app.doorSwitches.allOff()
+        on.forEach { app.doorSwitches.set(it, true) }
+        val meta = """"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.github.abnormisdictum/requestId":"$once"}"""
+        val door = McpDoor("1", app.doorSwitches.on, { null }, {}, app.doorDesk::answer)
+        return runBlocking { door.answer("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"$tool","arguments":$values,$meta}}""") }
     }
 
-    private fun run(command: String, request: String, vararg on: DoorAbility): JsonObject =
-        runBlocking { app.doorCommands.run(command, DoorRequest.parse(request), on.toSet(), requestId()).words }
+    private fun result(answer: McpAnswer) = Json.parseToJsonElement(answer.message!!).jsonObject.getValue("result").jsonObject
 
-    private fun refusal(command: String, request: String, vararg on: DoorAbility): String =
-        assertThrows(DoorError::class.java) { run(command, request, *on) }.code
+    private fun run(tool: String, values: String, vararg on: DoorAbility): JsonObject =
+        result(ask(tool, values, *on)).let { checkNotNull(it["structuredContent"]) { "$it" }.jsonObject }
+
+    private fun refusal(tool: String, values: String, vararg on: DoorAbility): String =
+        result(ask(tool, values, *on)).getValue("_meta").jsonObject.str("io.github.abnormisdictum/error")
+
+    private fun soon(what: String, isSo: () -> Boolean) {
+        repeat(100) { if (isSo()) return else Thread.sleep(50) }
+        throw AssertionError(what)
+    }
 
     @Suppress("DEPRECATION")
     private fun door() = context.packageManager.resolveContentProvider(authority, 0)
 
     @Test
     fun theDoorIsShutUntilASwitchIsOn() {
-        assertNull(door())
+        soon("shut") { door() == null }
         app.doorSwitches.set(DoorAbility.Read, true)
-        assertNotNull(door())
+        soon("open") { door() != null }
         assertEquals(setOf(DoorAbility.Read), app.doorSwitches.on)
+        app.doorSwitches.forAi = false
+        soon("shut by the one switch for everything") { door() == null }
+        assertEquals("the others keep their positions", setOf(DoorAbility.Read), app.doorSwitches.chosen)
+        app.doorSwitches.forAi = true
+        soon("open again") { door() != null }
         app.doorSwitches.set(DoorAbility.Read, false)
-        assertNull(door())
+        soon("shut by the last switch") { door() == null }
     }
 
     @Test
     fun anotherAppIsTurnedAwayAtAnOpenDoor() {
         app.doorSwitches.set(DoorAbility.Read, true)
+        soon("open") { door() != null }
         for (method in listOf("mcp", "accounts")) {
             assertThrows(SecurityException::class.java) { context.contentResolver.call(Uri.parse("content://$authority"), method, null, null) }
         }
@@ -131,20 +147,20 @@ class LauncherDoorTest {
     @Test
     fun theLauncherFindsAnOpenDoorByItsAction() {
         fun found() = context.packageManager.queryIntentContentProviders(Intent("io.github.abnormisdictum.TOOLS").setPackage(context.packageName), 0).map { it.providerInfo.authority }
-        assertEquals(emptyList<String>(), found())
+        soon("not found") { found().isEmpty() }
         app.doorSwitches.set(DoorAbility.Read, true)
-        assertEquals(listOf(authority), found())
+        soon("found") { found() == listOf(authority) }
     }
 
     @Test
     fun picturesTravelBesideTheMessage() {
-        val answer = ask("tools/call", """"name":"picture","arguments":{"id":"m3"},""", DoorAbility.Read, DoorAbility.Pictures)
-        assertTrue(answer.message, answer.files.isNotEmpty())
+        val answer = ask("picture", """{"id":"m3"}""", DoorAbility.Read, DoorAbility.Pictures)
+        assertTrue("${answer.message}", answer.files.isNotEmpty())
         answer.files.forEachIndexed { i, file ->
-            assertTrue(answer.message, answer.message.contains(""""uri":"fd:$i""""))
+            assertTrue("${answer.message}", answer.message!!.contains(""""uri":"fd:$i""""))
             assertNotNull(ParcelFileDescriptor.AutoCloseInputStream(file).use { BitmapFactory.decodeStream(it) })
         }
-        assertFalse("each file is named once, and no more", answer.message.contains("fd:${answer.files.size}"))
+        assertFalse("each file is named once, and no more", answer.message!!.contains("fd:${answer.files.size}"))
     }
 
     @Test
@@ -184,11 +200,12 @@ class LauncherDoorTest {
     @Test
     fun aMailWithoutPlainTextIsDrawnFromTopToBottom() {
         assertEquals("true", run("read", """{"id":"m3"}""", DoorAbility.Read).str("htmlOnly"))
-        val answer = runBlocking { app.doorCommands.run("picture", DoorRequest.parse("""{"id":"m3"}"""), setOf(DoorAbility.Read, DoorAbility.Pictures), requestId()) }
-        val pictures = answer.pictures.map { file -> ParcelFileDescriptor.AutoCloseInputStream(file).use { BitmapFactory.decodeStream(it) } }
+        val answer = ask("picture", """{"id":"m3"}""", DoorAbility.Read, DoorAbility.Pictures)
+        val words = result(answer).getValue("structuredContent").jsonObject
+        val pictures = answer.files.map { file -> ParcelFileDescriptor.AutoCloseInputStream(file).use { BitmapFactory.decodeStream(it) } }
         val sizes = pictures.map { "${it.width}x${it.height}" }
-        assertEquals(answer.words.toString(), pictures.size.toString(), answer.words.str("count"))
-        assertEquals("false", answer.words.str("cut"))
+        assertEquals(words.toString(), pictures.size.toString(), words.str("count"))
+        assertEquals("false", words.str("cut"))
         val density = context.resources.displayMetrics.density
         assertEquals("$sizes", 1800 * density, pictures.sumOf { it.height }.toFloat(), 20f)
         fun colour(p: Bitmap, y: Int) = p.getPixel(p.width / 2, y).let { if (Color.red(it) > 200 && Color.blue(it) < 60) "red" else if (Color.blue(it) > 200 && Color.red(it) < 60) "blue" else Integer.toHexString(it) }
@@ -200,14 +217,14 @@ class LauncherDoorTest {
 
     @Test
     fun picturesFromTheInternetNeedTheirOwnSwitch() {
-        runBlocking { app.doorCommands.run("picture", DoorRequest.parse("""{"id":"m3"}"""), setOf(DoorAbility.Read, DoorAbility.Pictures, DoorAbility.RemotePictures), requestId()) }
+        ask("picture", """{"id":"m3"}""", DoorAbility.Read, DoorAbility.Pictures, DoorAbility.RemotePictures)
         assertTrue(requests.any { it.contains("/mail/messages/m3/html") && it.contains("external=1") })
     }
 
     @Test
     fun aMailIsSentOnceAndAsAgreed() {
         val mail = """{"account":"a1","to":["anna@x.test","bo@x.test"],"subject":"Re: Hello","text":"Yes","replyTo":"m1"}"""
-        repeat(2) { assertTrue(ask("tools/call", """"name":"send","arguments":$mail,""", DoorAbility.Send).message.contains(""""state":"sent"""")) }
+        repeat(2) { assertTrue(ask("send", mail, DoorAbility.Send, once = "yes-1").message!!.contains(""""state":"sent"""")) }
         val sent = requests.single { it.startsWith("POST /mail/send") }
         for (part in listOf(""""to":"anna@x.test, bo@x.test"""", """"body":"Yes"""", """"in_reply_to":"<1@x>"""", """"references":"<0@x> <1@x>"""")) assertTrue(sent, sent.contains(part))
     }

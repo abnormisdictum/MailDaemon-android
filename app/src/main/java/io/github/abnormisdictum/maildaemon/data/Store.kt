@@ -49,6 +49,16 @@ class AppStore(context: Context) {
         get() = prefs.getStringSet("launcher_abilities", emptySet())?.toSet() ?: emptySet()
         set(v) = prefs.edit().putStringSet("launcher_abilities", v).apply()
 
+    /** The one switch for everything the launcher may do. Without the others it allows nothing. */
+    var launcherAllowed: Boolean
+        get() = prefs.getBoolean("launcher_allowed", true)
+        set(v) = prefs.edit().putBoolean("launcher_allowed", v).apply()
+
+    /** When the user is asked before the assistant reads (an AskToRead key). */
+    var launcherAskToRead: String
+        get() = prefs.getString("launcher_ask_to_read", "") ?: ""
+        set(v) = prefs.edit().putString("launcher_ask_to_read", v).apply()
+
     /** What the Delete button of a mail notification does (a [DeleteChoice] key). */
     var notificationDelete: String
         get() = prefs.getString("notification_delete", DeleteChoice.Ask.key) ?: DeleteChoice.Ask.key

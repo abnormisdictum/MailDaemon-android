@@ -34,12 +34,14 @@ object Drafts {
             accountId = m.accountId,
             to = to.distinctBy { it.address.lowercase() }.joinToString(", ") { fmt(it) },
             cc = cc.distinctBy { it.address.lowercase() }.filter { it.address.lowercase() !in toKeys }.joinToString(", ") { fmt(it) },
-            subject = m.subject.trim().let { if (Regex("^re:", RegexOption.IGNORE_CASE).containsMatchIn(it)) it else "Re: $it" },
+            subject = replySubject(m.subject),
             body = "\n\nOn $date, ${m.fromName.ifBlank { m.fromAddress }} wrote:\n" + Format.quote(m.textBody),
             inReplyTo = m.messageId,
             references = listOf(m.references, m.messageId).filter { it.isNotBlank() }.joinToString(" "),
         )
     }
+
+    fun replySubject(subject: String): String = subject.trim().let { if (Regex("^re:", RegexOption.IGNORE_CASE).containsMatchIn(it)) it else "Re: $it" }
 
     fun forward(m: MessageDetail, date: String): Draft {
         val subj = m.subject.trim()

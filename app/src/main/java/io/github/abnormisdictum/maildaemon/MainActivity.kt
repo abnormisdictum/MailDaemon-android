@@ -36,6 +36,7 @@ import io.github.abnormisdictum.maildaemon.ui.AskScreen
 import io.github.abnormisdictum.maildaemon.ui.BlockedScreen
 import io.github.abnormisdictum.maildaemon.ui.Centered
 import io.github.abnormisdictum.maildaemon.ui.ComposeScreen
+import io.github.abnormisdictum.maildaemon.ui.DeedsScreen
 import io.github.abnormisdictum.maildaemon.ui.Loading
 import io.github.abnormisdictum.maildaemon.ui.LoginScreen
 import io.github.abnormisdictum.maildaemon.ui.MailDaemonTheme
@@ -195,5 +196,6 @@ private fun ShowScreen(m: AppModel, mail: MailModel, s: Screen) {
         Screen.Rules -> RulesScreen(m)
         is Screen.RuleEdit -> RuleEditScreen(m, mail, s.rule)
         Screen.Settings -> SettingsScreen(m)
+        Screen.Deeds -> DeedsScreen(m)
     }
 }

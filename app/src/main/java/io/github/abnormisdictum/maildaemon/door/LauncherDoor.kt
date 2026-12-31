@@ -1,6 +1,5 @@
 package io.github.abnormisdictum.maildaemon.door
 
-import android.app.KeyguardManager
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -9,7 +8,6 @@ import android.os.Binder
 import android.os.Bundle
 import io.github.abnormisdictum.maildaemon.BuildConfig
 import io.github.abnormisdictum.maildaemon.MailDaemonApp
-import io.github.abnormisdictum.maildaemon.data.ApiException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -35,33 +33,15 @@ class LauncherDoor : ContentProvider() {
     }
 
     private suspend fun answer(app: MailDaemonApp, message: String): Bundle {
-        val answer = McpDoor(BuildConfig.VERSION_NAME, app.doorSwitches.on) { tool, values, requestId -> run(app, tool, values, requestId) }.answer(message)
+        val answer = McpDoor(BuildConfig.VERSION_NAME, app.doorSwitches.on, { app.launcherLine.listening }, { app.launcherLine.listening = it }, app.doorDesk::answer).answer(message)
         return Bundle().apply {
-            putString(MESSAGE, answer.message)
+            answer.message?.let { putString(MESSAGE, it) }
             if (answer.files.isNotEmpty()) putParcelableArrayList(FILES, ArrayList(answer.files))
         }
     }
 
     /** A call can arrive while the app is still starting; its main thread is free only once it has. */
     private suspend fun startedApp(): MailDaemonApp = withContext(Dispatchers.Main) { MailDaemonApp.from(phone) }
-
-    private suspend fun run(app: MailDaemonApp, command: String, values: DoorRequest, requestId: String): DoorAnswer = try {
-        checkUnlocked()
-        checkSignedIn(app)
-        app.doorCommands.run(command, values, app.doorSwitches.on, requestId)
-    } catch (e: ApiException) {
-        throw DoorError.of(e)
-    }
-
-    private fun checkUnlocked() {
-        if (phone.getSystemService(KeyguardManager::class.java).isDeviceLocked) {
-            throw DoorError(DoorError.LOCKED, "Unlock the phone first.")
-        }
-    }
-
-    private fun checkSignedIn(app: MailDaemonApp) {
-        if (app.store.session == null) throw DoorError(DoorError.SIGNED_OUT, "You are signed out. Open MailDaemon to sign in.")
-    }
 
     // There is no table to read or write behind this door.
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?) = null
