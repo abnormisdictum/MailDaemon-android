@@ -176,7 +176,7 @@ fun SettingsScreen(m: AppModel) {
                 Group { SwitchRow("Tag new mail automatically", "The AI adds tags to messages as they arrive.", p.aiAutoTag) { saveAutoTag(p, it) } }
             }
 
-            DoorSettings(m.doorSwitches)
+            DoorSettings(m.doorSwitches) { m.navigate(Screen.Deeds) }
 
             GroupTitle("Appearance")
             AppearanceSettings(m.theme) { m.changeTheme(it) }

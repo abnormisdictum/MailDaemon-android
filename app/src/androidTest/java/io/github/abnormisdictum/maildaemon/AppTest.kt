@@ -728,6 +728,7 @@ class AppTest {
                     Triple("spam-rule", Screen.RuleEdit(Rule(conditions = listOf(Condition()), actions = listOf(MailAction("spam")))), "Never spam"),
                     Triple("rule", Screen.RuleEdit(filled), "Newsletters"),
                     Triple("settings", Screen.Settings, "Swipe right"),
+                    Triple("deeds", Screen.Deeds, "What it did"),
                     Triple("compose", Screen.Compose(), "Subject"),
                     Triple("ask", Screen.Ask(), "Ask about your mail"),
                 )) {

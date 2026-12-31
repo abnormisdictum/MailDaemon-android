@@ -15,9 +15,9 @@ enum class DoorAbility(val key: String, val title: String, val help: String, val
         "remote_pictures", "Include pictures from the internet",
         "They load through your MailDaemon server. Senders can tell that the mail was opened.", needs = Pictures,
     ),
-    Send("send", "Send mail", "From any of your accounts. The launcher asks you before each one."),
-    Move("move", "Move mail to other folders", "The launcher asks you before each one."),
-    Delete("delete", "Delete mail", "In MailDaemon, or on the mail server too. The launcher asks you before each one."),
+    Send("send", "Send mail", "From any of your accounts. You are asked before each one."),
+    Move("move", "Move mail to other folders", "You are asked before each one."),
+    Delete("delete", "Delete mail", "In MailDaemon, or on the mail server too. You are asked before each one."),
     ;
 
     fun possible(on: Set<DoorAbility>): Boolean = needs == null || needs in on

@@ -32,6 +32,9 @@ object Format {
         return t.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale))
     }
 
+    /** A moment in milliseconds since 1970, as [longDate]. */
+    fun moment(millis: Long): String = longDate(Instant.ofEpochMilli(millis).toString())
+
     fun size(bytes: Long): String = when {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> "${(bytes + 512) / 1024} KB"

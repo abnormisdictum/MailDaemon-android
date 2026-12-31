@@ -76,6 +76,7 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     lint {
         abortOnError = true
         warningsAsErrors = false
@@ -133,6 +134,8 @@ dependencies {
     implementation(libs.unifiedpush.connector)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.mockwebserver)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.androidx.test.runner)
